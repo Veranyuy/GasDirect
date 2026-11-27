@@ -9,11 +9,10 @@ import '../theme/app_theme.dart';
 import '../widgets/language_toggle.dart';
 import 'auth_screen.dart';
 
-/// The app charcoal the slides settle into. Every slide paints it edge to edge
-/// in case its artwork cannot be decoded, while the letterboxing above and
-/// below a contained picture is filled from that picture's own edge (see
-/// [_EdgeMelt]), so the artwork melts into the page instead of sitting in a
-/// visible frame.
+/// The app charcoal the slides settle into: the scaffold paints it edge to
+/// edge, while the letterboxing that surrounds a contained picture is filled
+/// from that picture's own edge (see [_EdgeMelt]), so the artwork melts into
+/// the page instead of sitting in a visible frame.
 const Color kOnboardingCanvas = Color(0xFF1E2226);
 
 /// Slide 1: the supplied lady-orders / cargo-tricycle illustration.
@@ -156,9 +155,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 }
 
-/// One illustrated page. The artwork is contained on a charcoal plate, so no
-/// part of it is ever cut off, and the pill painted into it stays the tap
-/// target because the hit area is mapped onto the picture's real bounds.
+/// One illustrated page. The artwork is contained over the scaffold's own
+/// charcoal, never cropped, and the pill painted into it stays the tap target
+/// because the hit area is mapped onto the picture's real bounds.
 class _ArtSlide extends StatelessWidget {
   const _ArtSlide({
     required this.asset,
@@ -199,55 +198,53 @@ class _ArtSlide extends StatelessWidget {
           art.top + cta.bottom * art.height,
         );
 
-        return ColoredBox(
-          color: kOnboardingCanvas,
-          child: Stack(
-            clipBehavior: Clip.hardEdge,
-            children: [
-              Positioned.fill(
-                child: _EdgeMelt(
-                  asset: asset,
-                  art: art,
-                  slide: slide,
-                  keyPrefix: imageKey,
+        return Stack(
+          clipBehavior: Clip.hardEdge,
+          children: [
+            Positioned.fill(
+              child: _EdgeMelt(
+                asset: asset,
+                art: art,
+                slide: slide,
+                keyPrefix: imageKey,
+              ),
+            ),
+            Positioned.fromRect(
+              rect: art,
+              child: Image.asset(
+                asset,
+                key: ValueKey(imageKey),
+                fit: BoxFit.contain,
+                alignment: Alignment.center,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => _ArtFallback(label: buttonLabel),
+              ),
+            ),
+            Positioned.fromRect(
+              rect: target,
+              child: Semantics(
+                button: true,
+                label: buttonLabel,
+                child: GestureDetector(
+                  key: ValueKey(buttonKey),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onPressed,
+                  child: const SizedBox.expand(),
                 ),
               ),
-              Positioned.fromRect(
-                rect: art,
-                child: Image.asset(
-                  asset,
-                  key: ValueKey(imageKey),
-                  fit: BoxFit.contain,
-                  alignment: Alignment.center,
-                  filterQuality: FilterQuality.medium,
-                  gaplessPlayback: true,
-                  errorBuilder: (_, _, _) => _ArtFallback(label: buttonLabel),
-                ),
-              ),
-              Positioned.fromRect(
-                rect: target,
-                child: Semantics(
-                  button: true,
-                  label: buttonLabel,
-                  child: GestureDetector(
-                    key: ValueKey(buttonKey),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onPressed,
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );
   }
 }
 
-/// Continues a contained picture's own top and bottom edge into the bands the
-/// letterboxing leaves behind, so the artwork's colour, glow and grain carry
-/// out of the frame instead of meeting a flat plate at a hard line.
+/// Continues a contained picture's own edge into the bands the letterboxing
+/// leaves behind — above and below on a tall phone, left and right when the
+/// window is wider than the artwork — so its colour, glow and grain carry out
+/// of the frame instead of meeting a flat plate at a hard line.
 class _EdgeMelt extends StatelessWidget {
   const _EdgeMelt({
     required this.asset,
@@ -266,138 +263,165 @@ class _EdgeMelt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final above = Rect.fromLTWH(art.left, 0, art.width, art.top);
-    final below = Rect.fromLTWH(
-      art.left,
-      art.bottom,
-      art.width,
-      slide.height - art.bottom,
-    );
+    // Contain letterboxes one axis only, so the bands never meet at a corner:
+    // the empty pair is skipped and the live pair runs the full length of the
+    // picture.
+    final bands = <_MeltEdge, Rect>{
+      _MeltEdge.top: Rect.fromLTWH(art.left, 0, art.width, art.top),
+      _MeltEdge.bottom: Rect.fromLTWH(
+        art.left,
+        art.bottom,
+        art.width,
+        slide.height - art.bottom,
+      ),
+      _MeltEdge.left: Rect.fromLTWH(0, art.top, art.left, art.height),
+      _MeltEdge.right: Rect.fromLTWH(
+        art.right,
+        art.top,
+        slide.width - art.right,
+        art.height,
+      ),
+    };
 
     return Stack(
       clipBehavior: Clip.hardEdge,
       children: [
-        if (above.height > 0.5)
-          Positioned.fromRect(
-            rect: above,
-            child: _EdgeStrip(
-              key: ValueKey('$keyPrefix-melt-top'),
-              asset: asset,
-              art: art,
-              bandHeight: above.height,
-              fromTop: true,
+        for (final MapEntry(key: edge, value: band) in bands.entries)
+          if ((edge.horizontal ? band.width : band.height) > 0.5)
+            Positioned.fromRect(
+              rect: band,
+              child: _EdgeStrip(
+                key: ValueKey('$keyPrefix-melt-${edge.name}'),
+                asset: asset,
+                art: art,
+                edge: edge,
+              ),
             ),
-          ),
-        if (below.height > 0.5)
-          Positioned.fromRect(
-            rect: below,
-            child: _EdgeStrip(
-              key: ValueKey('$keyPrefix-melt-bottom'),
-              asset: asset,
-              art: art,
-              bandHeight: below.height,
-              fromTop: false,
-            ),
-          ),
-        // Painted over the strips: the melt is strongest where it meets the
-        // picture and settles into the page colour out at the screen edge.
-        if (above.height > 0.5)
-          Positioned.fromRect(
-            rect: above,
-            child: const _MeltFade(fromTop: true),
-          ),
-        if (below.height > 0.5)
-          Positioned.fromRect(
-            rect: below,
-            child: const _MeltFade(fromTop: false),
-          ),
       ],
     );
   }
 }
 
+/// One side of the picture: the direction its melt band leaves in.
+enum _MeltEdge {
+  top,
+  bottom,
+  left,
+  right;
+
+  /// True for the side bands, whose thickness is their width.
+  bool get horizontal => this == left || this == right;
+
+  /// The screen edge the band runs out to; the melt is opaque there and clear
+  /// on the picture's own edge.
+  Alignment get canvasSide => switch (this) {
+    top => Alignment.topCenter,
+    bottom => Alignment.bottomCenter,
+    left => Alignment.centerLeft,
+    right => Alignment.centerRight,
+  };
+
+  /// The picture's edge, where the band has to meet the artwork exactly.
+  Alignment get pictureSide => switch (this) {
+    top => Alignment.bottomCenter,
+    bottom => Alignment.topCenter,
+    left => Alignment.centerRight,
+    right => Alignment.centerLeft,
+  };
+}
+
 /// The picture's rim, mirrored and stretched to fill the band the letterboxing
-/// left. The row on the seam is the artwork's own last row, so the join is
-/// invisible; the stretch turns the rest into a soft wash of that edge.
+/// left. The line on the seam is the artwork's own outermost row or column, so
+/// the join is invisible; the stretch turns the rest into a soft wash of that
+/// edge, and a linear fade settles it into the page.
 class _EdgeStrip extends StatelessWidget {
   const _EdgeStrip({
     super.key,
     required this.asset,
     required this.art,
-    required this.bandHeight,
-    required this.fromTop,
+    required this.edge,
   });
 
   final String asset;
   final Rect art;
-  final double bandHeight;
-  final bool fromTop;
+  final _MeltEdge edge;
 
   /// How much of the picture's edge is spread across the band, in logical
-  /// pixels. Only the rim itself: a wider slice would drag the pill painted
-  /// into the artwork up into the band, so keep this under the closest thing
-  /// the artwork draws to its edge (slide one's pill sits ~18px above it).
+  /// pixels. Only the rim itself: a wider slice would drag the content painted
+  /// into the artwork up into the band, so keep this narrower than the closest
+  /// thing the artwork draws to its edge (slide one's pill sits ~18px above
+  /// its bottom edge).
   static const double _sample = 4;
 
   @override
   Widget build(BuildContext context) {
-    final stretch = bandHeight / math.min(bandHeight, _sample);
-    final height = art.height * stretch;
+    final horizontal = edge.horizontal;
 
-    // Mirrored and pushed so that the artwork's own rim lands on the seam:
-    // the band leaves the picture along its edge, and that edge (the warm
-    // bottom of slide three, the glow at the top of slide one) stays next to
-    // the picture instead of hiding under the fade.
-    return ClipRect(
-      child: Stack(
-        clipBehavior: Clip.hardEdge,
-        children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            top: fromTop ? bandHeight - height : 0,
-            height: height,
-            child: Transform.flip(
-              flipY: true,
-              // Bilinear, not the mipmapped 'medium': a mip level averages
-              // rows, so the stretched edge comes out duller than the picture
-              // it has to meet and leaves the very line this removes.
-              child: Image.asset(
-                asset,
-                fit: BoxFit.fill,
-                filterQuality: FilterQuality.low,
-                gaplessPlayback: true,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final band = constraints.biggest;
+        final thickness = horizontal ? band.width : band.height;
+        final stretch = thickness / math.min(thickness, _sample);
+        final width = horizontal ? art.width * stretch : art.width;
+        final height = horizontal ? art.height : art.height * stretch;
+
+        // The strip is longer than the band in the melt direction and pushed
+        // so the seam lands on the artwork's own rim; mirrored, that rim is the
+        // strip's outermost edge, so no other part of the picture shows.
+        final offset = switch (edge) {
+          _MeltEdge.top => thickness - height,
+          _MeltEdge.bottom => 0.0,
+          _MeltEdge.left => thickness - width,
+          _MeltEdge.right => 0.0,
+        };
+
+        return ClipRect(
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              Positioned(
+                left: horizontal ? offset : 0,
+                top: horizontal ? 0 : offset,
+                width: width,
+                height: height,
+                child: Transform.flip(
+                  flipX: horizontal,
+                  flipY: !horizontal,
+                  // Bilinear, not the mipmapped 'medium': a mip level averages
+                  // pixels, so the stretched edge comes out duller than the
+                  // picture it has to meet and leaves the very line this
+                  // removes.
+                  child: Image.asset(
+                    asset,
+                    fit: BoxFit.fill,
+                    filterQuality: FilterQuality.low,
+                    gaplessPlayback: true,
+                  ),
+                ),
               ),
-            ),
+              // Painted over the strip: the melt is strongest where it meets
+              // the picture and settles into the page colour out at the screen
+              // edge. Linear across the whole band, because a stop in the
+              // middle would kink the gradient there and read as the seam it is
+              // meant to hide.
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: edge.canvasSide,
+                      end: edge.pictureSide,
+                      colors: [
+                        kOnboardingCanvas,
+                        kOnboardingCanvas.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Fades a melt strip into [kOnboardingCanvas] away from the picture, so the
-/// band settles into the page instead of glowing to the screen edge. The fade
-/// is linear across the whole band: a stop in the middle would kink the
-/// gradient there, and that faint line reads as the seam it is meant to hide.
-class _MeltFade extends StatelessWidget {
-  const _MeltFade({required this.fromTop});
-
-  final bool fromTop;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
-          end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
-          colors: [
-            kOnboardingCanvas,
-            kOnboardingCanvas.withValues(alpha: 0),
-          ],
-        ),
-      ),
+        );
+      },
     );
   }
 }
