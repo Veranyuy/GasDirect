@@ -35,6 +35,12 @@ Future<void> _pump(
 }
 
 Future<void> _orderNow(WidgetTester tester) async {
+  // Cash checkout requires a contact number; wallets use their own field.
+  final contact = find.byKey(const ValueKey('contact-phone'));
+  if (contact.evaluate().isNotEmpty) {
+    await tester.enterText(contact, '677123456');
+    await tester.pump();
+  }
   await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
   await tester.pump(const Duration(milliseconds: 300));
   await tester.pumpAndSettle();

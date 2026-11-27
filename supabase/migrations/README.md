@@ -19,6 +19,9 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261127003423 | `riders` is dispatch-only; `guest_order_rider` returns the assigned rider's safe fields; broadcasts omit rider phone |
 | 20261127003432 | `lookup_guest_order` recovery by code + phone, rebinding, per-IP rate limit |
 | 20261127003738 | recovered orders include the product snapshot (real brand/price in the list) |
+| 20261127010750 | `guest_order_rider` only returns a rider for active orders; dispatch keeps full access |
+| 20261127063451 | `riders_broadcast` only publishes live GPS while the rider is on an active delivery |
+| 20261127063459 | `lookup_guest_order` skips the rebind when the order already belongs to the install |
 
 Run the transactional checks after a fresh deploy:
 

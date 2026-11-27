@@ -481,9 +481,6 @@ class AppState extends ChangeNotifier {
 
   Stream<IncomingOrder> get incomingDispatchOrders => _feed.incomingOrders();
 
-  /// Re-reads the order snapshot after a missed realtime frame, a tab switch
-  /// or a reconnect. Returns false so screens can offer a retry when the
-  /// network is still down.
   /// Recovers an order from its short code and the phone stored on it; the
   /// server rebinds it to this install's guest id before returning it.
   Future<Order?> recoverOrder({
@@ -509,6 +506,9 @@ class AppState extends ChangeNotifier {
     return recovered;
   }
 
+  /// Re-reads the order snapshot after a missed realtime frame, a tab switch
+  /// or a reconnect. Returns false so screens can offer a retry when the
+  /// network is still down.
   Future<bool> refreshOrders() async {
     try {
       _orders = await _bounded(_repository.fetchOrders());
@@ -612,8 +612,14 @@ class AppState extends ChangeNotifier {
 
     if (_activeOrder?.id == updated.id) {
       _activeOrder = updated.status.isActive ? updated : null;
-      if (event.rider != null) _watchRider(event.rider);
-      if (updated.status.isClosed) _stopWatching();
+      final rider = event.rider;
+      if (updated.status.isClosed) {
+        _stopWatching();
+      } else if (rider != null && rider.id != current.rider?.id) {
+        // Every change repeats the assigned rider; only a new assignment needs
+        // a new rider subscription.
+        _watchRider(rider);
+      }
     }
     notifyListeners();
   }

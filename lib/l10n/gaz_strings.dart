@@ -166,8 +166,12 @@ class GazStrings {
       );
   String get contactPhone => _s('Contact number', 'Numéro de contact');
   String get contactPhoneHelper => _s(
-        'Used for delivery updates and order recovery',
-        'Utilisé pour les nouvelles de livraison et retrouver la commande',
+        'Required — for delivery updates and order recovery',
+        'Obligatoire — pour les nouvelles de livraison et retrouver la commande',
+      );
+  String get contactPhoneRequired => _s(
+        'Enter a contact number so we can reach you and recover this order.',
+        'Saisissez un numéro de contact pour vous joindre et retrouver cette commande.',
       );
   String get contactPhoneInvalid => _s(
         'Enter a valid Cameroon mobile number (9 digits).',

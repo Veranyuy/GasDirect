@@ -51,16 +51,11 @@ Order orderFromRow(Map<String, dynamic> row) {
 Rider riderFromRow(Map<String, dynamic> row) => Rider.fromJson(row);
 
 /// Safe rider row returned by `guest_order_rider` (no phone number).
-Rider riderFromOrderRpc(Map<String, dynamic> row, String riderId) => Rider(
-      id: riderId,
-      name: (row['rider_name'] ?? row['name']) as String? ?? 'Rider',
-      bikePlate: row['bike_plate'] as String? ?? '—',
-      phone: '',
-      rating: (row['rating'] as num?)?.toDouble() ?? 4.9,
-      latitude: (row['latitude'] as num?)?.toDouble() ?? 4.152,
-      longitude: (row['longitude'] as num?)?.toDouble() ?? 9.296,
-      isOnline: row['is_online'] as bool? ?? true,
-    );
+///
+/// The RPC uses `rider_name`; renaming it to `full_name` lets [Rider.fromJson]
+/// own the field defaults (and leaves `phone` empty).
+Rider riderFromOrderRpc(Map<String, dynamic> row, String riderId) =>
+    Rider.fromJson({...row, 'id': riderId, 'full_name': row['rider_name']});
 
 /// Rider block embedded in an `order_changed` broadcast.
 Rider? riderFromBroadcast(Object? payload) {

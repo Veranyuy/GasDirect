@@ -11,14 +11,17 @@
 ## Guest-facing RPCs
 
 - `guest_order_rider(p_order_id)` — the assigned rider's name, plate, rating
-  and live coordinates for an order owned by the caller's `x-guest-id` (or for
-  a valid `x-dispatch-token`). Never returns phone numbers.
+  and live coordinates for the caller's own order while it is active (delivered
+  and cancelled orders get nothing), or for any order with a valid
+  `x-dispatch-token`. Never returns phone numbers.
 - `lookup_guest_order(p_order_code, p_phone)` — recovers an order from its
   `GD-XXXXXX` code plus the phone stored on it, rebinds it to the caller's
   guest id, and rate-limits failures per IP.
 
 The `riders` table is readable only by a dispatch session; the public order
-broadcast intentionally omits the rider's phone.
+broadcast intentionally omits the rider's phone. Live rider GPS is published on
+`rider:<uuid>` only while that rider has an order that is not delivered or
+cancelled.
 
 ## Environment
 

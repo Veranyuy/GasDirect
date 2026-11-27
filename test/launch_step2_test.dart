@@ -249,6 +249,36 @@ void main() {
     expect(find.byKey(const ValueKey('payment-phone')), findsNothing);
   });
 
+  testWidgets('cash checkout requires a contact number before ordering',
+      (tester) async {
+    final state = AppState(demoMode: true);
+    await _pump(tester, state, const CheckoutScreen());
+    final before = state.orders.length;
+
+    await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await tester.pump(const Duration(milliseconds: 160));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Enter a contact number so we can reach you and recover this order.',
+      ),
+      findsOneWidget,
+    );
+    expect(state.orders, hasLength(before));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('contact-phone')),
+      '677 12 34 56',
+    );
+    await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(state.orders, hasLength(before + 1));
+    expect(state.orders.first.customerPhone, '677123456');
+  });
+
   testWidgets('recovery sheet pulls up an order and announces it',
       (tester) async {
     final repo = _RecoveryRepo(order: _recoveredOrder());

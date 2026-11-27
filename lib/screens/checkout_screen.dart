@@ -48,19 +48,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final state = GazScope.of(context);
     final t = state.t;
 
-    // Mobile money needs a valid wallet number; cash keeps the phone optional
-    // but validates it when one is typed, because recovery matches on it.
-    if (state.paymentMethod.isMobileMoney &&
-        !PaymentPhone.isValid(_phone.text, state.paymentMethod)) {
+    // Every order needs a phone number: wallets use the wallet number, cash
+    // uses the contact number that order recovery matches on.
+    if (state.paymentMethod.isMobileMoney) {
+      if (!PaymentPhone.isValid(_phone.text, state.paymentMethod)) {
+        setState(() {
+          _phoneError = t.paymentPhoneInvalid(state.paymentMethod);
+          _slideAttempt++;
+        });
+        return;
+      }
+    } else if (_phone.text.trim().isEmpty) {
       setState(() {
-        _phoneError = t.paymentPhoneInvalid(state.paymentMethod);
+        _phoneError = t.contactPhoneRequired;
         _slideAttempt++;
       });
       return;
-    }
-    if (!state.paymentMethod.isMobileMoney &&
-        _phone.text.trim().isNotEmpty &&
-        !PaymentPhone.isCameroonNumber(_phone.text)) {
+    } else if (!PaymentPhone.isCameroonNumber(_phone.text)) {
       setState(() {
         _phoneError = t.contactPhoneInvalid;
         _slideAttempt++;

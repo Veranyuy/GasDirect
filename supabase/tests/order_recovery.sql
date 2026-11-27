@@ -51,6 +51,13 @@ begin
     raise exception 'order stayed bound to %', v_guest;
   end if;
 
+  -- Recovering an order this install already owns skips the write but still
+  -- returns the order.
+  v_payload := public.lookup_guest_order('GD-AAAAAA', '671 23 45 67');
+  if v_payload is null or v_payload->>'guest_id' <> 'recovery-new-guest' then
+    raise exception 'repeat recovery did not return the bound order';
+  end if;
+
   -- Wrong phone and wrong code are indistinguishable nulls.
   if public.lookup_guest_order('GD-AAAAAA', '699 99 99 99') is not null then
     raise exception 'recovery accepted a wrong phone';

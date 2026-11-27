@@ -177,6 +177,13 @@ void main() {
       const Size(430, 1000),
     );
 
+    // Cash checkout requires a contact number before the order can go out.
+    await tester.enterText(
+      find.byKey(const ValueKey('contact-phone')),
+      '677123456',
+    );
+    await tester.pump();
+
     await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
     // The slide control completes after 140 ms, then the 30 ms order timeout.
     await tester.pump(const Duration(milliseconds: 160));
@@ -217,6 +224,12 @@ void main() {
       const CheckoutScreen(),
       const Size(430, 1000),
     );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('contact-phone')),
+      '677123456',
+    );
+    await tester.pump();
 
     await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
     await tester.pump(const Duration(milliseconds: 160));

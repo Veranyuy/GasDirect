@@ -65,19 +65,17 @@ class SupabaseGasRepository implements GasRepository {
   }
 
   /// The riders table is dispatch-only; guests read the assigned rider's safe
-  /// fields through `guest_order_rider` (name, plate, rating, live GPS).
+  /// fields through `guest_order_rider` (name, plate, rating, live GPS). Closed
+  /// orders have no rider card on either side, so they are never hydrated.
   Future<Order> _hydrateRider(Order order) async {
     final riderId = order.riderId;
-    if (riderId == null || order.rider != null || !order.status.isActive) {
-      return order;
-    }
+    if (riderId == null || !order.status.isActive) return order;
     try {
       final result = await _client.rpc(
         'guest_order_rider',
         params: {'p_order_id': order.id},
       );
-      if (result is! List || result.isEmpty) return order;
-      final row = result.first;
+      final row = result is List && result.isNotEmpty ? result.first : null;
       if (row is! Map) return order;
       return order.copyWith(
         rider: riderFromOrderRpc(
