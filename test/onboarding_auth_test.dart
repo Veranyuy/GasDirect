@@ -114,6 +114,29 @@ void main() {
     expect(await OnboardingStore.hasSeen(), isTrue);
   });
 
+  testWidgets('every page is full-bleed cover art, centred', (tester) async {
+    final state = AppState(demoMode: true);
+    await _pump(tester, state, const OnboardingScreen());
+
+    final page = tester.getSize(find.byType(OnboardingScreen));
+    final image = tester.widget<Image>(
+      find.byKey(const ValueKey('onboarding-hero')),
+    );
+    expect(image.fit, BoxFit.cover);
+    expect(image.alignment, Alignment.center);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('onboarding-hero'))),
+      page,
+    );
+
+    // The pill painted into the art stays inside the frame, so it is tappable.
+    final cta = tester.getRect(
+      find.byKey(const ValueKey('onboarding-continue')),
+    );
+    expect(cta.top, greaterThan(0));
+    expect(cta.bottom, lessThanOrEqualTo(page.height));
+  });
+
   testWidgets('slide one fits a 360px phone without overflowing',
       (tester) async {
     final state = AppState(demoMode: true);

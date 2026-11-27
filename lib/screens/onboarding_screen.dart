@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -103,16 +102,28 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             controller: _pages,
             onPageChanged: (index) => setState(() => _index = index),
             children: [
-              _HeroSlide(onContinue: _finish),
-              _DeckSlide(
+              _ArtSlide(
+                asset: kOnboardingHeroAsset,
+                artSize: kOnboardingHeroSize,
+                cta: kOnboardingHeroCta,
+                imageKey: 'onboarding-hero',
+                buttonKey: 'onboarding-continue',
+                buttonLabel: t.continueToSignUp,
+                onPressed: _finish,
+              ),
+              _ArtSlide(
                 asset: kOnboardingSwapAsset,
+                artSize: kOnboardingTallSize,
+                cta: kOnboardingTallCta,
                 imageKey: 'onboarding-hero-2',
                 buttonKey: 'onboarding-next',
                 buttonLabel: t.next,
                 onPressed: _next,
               ),
-              _DeckSlide(
+              _ArtSlide(
                 asset: kOnboardingShopAsset,
+                artSize: kOnboardingTallSize,
+                cta: kOnboardingTallCta,
                 imageKey: 'onboarding-hero-3',
                 buttonKey: 'onboarding-get-started',
                 buttonLabel: t.getStarted,
@@ -149,92 +160,65 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 }
 
-/// Slide 1: the artwork is the page. Its baked CTA is the tap target.
-class _HeroSlide extends StatelessWidget {
-  const _HeroSlide({required this.onContinue});
+/// One illustrated page. The artwork fills the screen edge to edge and the pill
+/// painted into it is the tap target, so the hit area follows the picture even
+/// when [BoxFit.cover] crops it.
+class _ArtSlide extends StatelessWidget {
+  const _ArtSlide({
+    required this.asset,
+    required this.artSize,
+    required this.cta,
+    required this.imageKey,
+    required this.buttonKey,
+    required this.buttonLabel,
+    required this.onPressed,
+  });
 
-  final VoidCallback onContinue;
+  final String asset;
+
+  /// Intrinsic size of [asset]; places [cta] on screen once the art is cropped.
+  final Size artSize;
+
+  /// The pill painted into the artwork, as fractions of the artwork.
+  final Rect cta;
+
+  final String imageKey;
+  final String buttonKey;
+  final String buttonLabel;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final t = AuthStrings(GazScope.of(context).language);
-    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final height = width *
-            kOnboardingHeroSize.height /
-            kOnboardingHeroSize.width;
-        // The baked CTA ends ~4% above the artwork's bottom edge; keep that
-        // clear of the gesture bar and of the top bar on very short screens.
-        final top = math.max(
-          76.0,
-          constraints.maxHeight - bottomInset - 10 - height,
-        );
+        final box = constraints.biggest;
+        final target =
+            _coverRect(box, artSize, cta).intersect(Offset.zero & box);
 
         return Stack(
           children: [
             Positioned.fill(
-              child: _AmbientArt(asset: kOnboardingHeroAsset),
+              child: Image.asset(
+                asset,
+                key: ValueKey(imageKey),
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => _ArtFallback(label: buttonLabel),
+              ),
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: top,
-              height: height,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Image.asset(
-                      kOnboardingHeroAsset,
-                      key: const ValueKey('onboarding-hero'),
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.medium,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, _, _) => const _HeroFallback(),
-                    ),
-                  ),
-                  // Feather the artwork's top edge into the glow above it.
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: 28,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              kOnboardingNavy,
-                              kOnboardingNavy.withValues(alpha: 0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: width * kOnboardingHeroCta.left,
-                    top: height * kOnboardingHeroCta.top,
-                    width: width *
-                        (kOnboardingHeroCta.right - kOnboardingHeroCta.left),
-                    height: height *
-                        (kOnboardingHeroCta.bottom - kOnboardingHeroCta.top),
-                    child: Semantics(
-                      button: true,
-                      label: t.continueToSignUp,
-                      child: GestureDetector(
-                        key: const ValueKey('onboarding-continue'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onContinue,
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ),
-                ],
+            Positioned.fromRect(
+              rect: target,
+              child: Semantics(
+                button: true,
+                label: buttonLabel,
+                child: GestureDetector(
+                  key: ValueKey(buttonKey),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onPressed,
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ],
@@ -244,14 +228,29 @@ class _HeroSlide extends StatelessWidget {
   }
 }
 
-/// Shown only if the asset cannot be decoded, so a broken bundle never leaves
-/// a blank first launch.
-class _HeroFallback extends StatelessWidget {
-  const _HeroFallback();
+/// Where [fractions] — a rect in 0..1 artwork space — lands once the artwork is
+/// cropped to fill [box] with [BoxFit.cover] and centred.
+Rect _coverRect(Size box, Size art, Rect fractions) {
+  final scale = math.max(box.width / art.width, box.height / art.height);
+  final left = (box.width - art.width * scale) / 2;
+  final top = (box.height - art.height * scale) / 2;
+  return Rect.fromLTRB(
+    left + fractions.left * art.width * scale,
+    top + fractions.top * art.height * scale,
+    left + fractions.right * art.width * scale,
+    top + fractions.bottom * art.height * scale,
+  );
+}
+
+/// Shown only if an asset cannot be decoded, so a broken bundle never leaves a
+/// blank first launch.
+class _ArtFallback extends StatelessWidget {
+  const _ArtFallback({required this.label});
+
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    final t = AuthStrings(GazScope.of(context).language);
     return ColoredBox(
       color: kOnboardingDeep,
       child: Center(
@@ -267,7 +266,7 @@ class _HeroFallback extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                t.continueToSignUp,
+                label,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: AppColors.white,
@@ -278,162 +277,6 @@ class _HeroFallback extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Slides 2 and 3: the illustration spans the full width and sits on the
-/// bottom edge, so its painted CTA lands where the thumb expects it. The
-/// painted pill is the tap target, exactly like the hero slide.
-class _DeckSlide extends StatelessWidget {
-  const _DeckSlide({
-    required this.asset,
-    required this.imageKey,
-    required this.buttonKey,
-    required this.buttonLabel,
-    required this.onPressed,
-  });
-
-  final String asset;
-  final String imageKey;
-  final String buttonKey;
-  final String buttonLabel;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final height = math.min(
-          constraints.maxHeight - bottomInset,
-          width * kOnboardingTallSize.height / kOnboardingTallSize.width,
-        );
-
-        return Stack(
-          children: [
-            Positioned.fill(child: _AmbientArt(asset: asset)),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: bottomInset,
-              height: height,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Image.asset(
-                      asset,
-                      key: ValueKey(imageKey),
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.medium,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, _, _) => const _DeckFallback(),
-                    ),
-                  ),
-                  // Feather the top edge into the glow above it.
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: 40,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              kOnboardingNavy,
-                              kOnboardingNavy.withValues(alpha: 0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: width * kOnboardingTallCta.left,
-                    top: height * kOnboardingTallCta.top,
-                    width: width *
-                        (kOnboardingTallCta.right - kOnboardingTallCta.left),
-                    height: height *
-                        (kOnboardingTallCta.bottom - kOnboardingTallCta.top),
-                    child: Semantics(
-                      button: true,
-                      label: buttonLabel,
-                      child: GestureDetector(
-                        key: ValueKey(buttonKey),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onPressed,
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Fills whatever the fitted artwork leaves over — the space above a tall
-/// slide, the whole frame behind the hero — with the same picture blurred and
-/// dimmed. The screen reads edge to edge without cropping the drawing.
-class _AmbientArt extends StatelessWidget {
-  const _AmbientArt({required this.asset});
-
-  final String asset;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRect(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ImageFiltered(
-            imageFilter: ui.ImageFilter.blur(
-              sigmaX: 32,
-              sigmaY: 32,
-              tileMode: TileMode.clamp,
-            ),
-            child: Transform.scale(
-              scale: 1.2,
-              child: Image.asset(
-                asset,
-                fit: BoxFit.cover,
-                alignment: Alignment.bottomCenter,
-                filterQuality: FilterQuality.low,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
-            ),
-          ),
-          const ColoredBox(color: Color(0xB3181D24)),
-        ],
-      ),
-    );
-  }
-}
-
-class _DeckFallback extends StatelessWidget {
-  const _DeckFallback();
-
-  @override
-  Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: kOnboardingDeep,
-      child: Center(
-        child: Icon(
-          Icons.local_fire_department_rounded,
-          color: AppColors.flame,
-          size: 44,
         ),
       ),
     );
