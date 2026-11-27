@@ -30,10 +30,10 @@ begin
   insert into public.orders (
     guest_id, product_id, quantity, city, neighborhood, landmark_note,
     delivery_lat, delivery_lng, subtotal_fcfa, delivery_fee_fcfa, total_fcfa,
-    payment_method, order_status
+    customer_phone, payment_method, order_status
   ) values (
     'zone-guard-test', v_product, 1, upper(v_city), upper(v_hood), 'test pin',
-    4.148, 9.293, 0, 0, 0, 'cash_on_delivery', 'confirming'
+    4.148, 9.293, 0, 0, 0, '677000000', 'cash_on_delivery', 'confirming'
   )
   returning city, neighborhood, delivery_fee_fcfa, subtotal_fcfa, total_fcfa
     into v_row_city, v_row_hood, v_row_fee, v_row_subtotal, v_row_total;
@@ -56,10 +56,10 @@ begin
   begin
     insert into public.orders (
       guest_id, product_id, quantity, city, neighborhood, landmark_note,
-      delivery_lat, delivery_lng, payment_method, order_status
+      delivery_lat, delivery_lng, customer_phone, payment_method, order_status
     ) values (
       'zone-guard-test', v_product, 1, v_city, 'No Such Quarter', 'test pin',
-      4.148, 9.293, 'cash_on_delivery', 'confirming'
+      4.148, 9.293, '677000000', 'cash_on_delivery', 'confirming'
     );
     raise exception 'unknown neighbourhood was accepted';
   exception
@@ -70,10 +70,10 @@ begin
   begin
     insert into public.orders (
       guest_id, product_id, quantity, city, neighborhood, landmark_note,
-      delivery_lat, delivery_lng, payment_method, order_status
+      delivery_lat, delivery_lng, customer_phone, payment_method, order_status
     ) values (
       'zone-guard-test', v_product, 1, 'Douala', v_hood, 'test pin',
-      4.148, 9.293, 'cash_on_delivery', 'confirming'
+      4.148, 9.293, '677000000', 'cash_on_delivery', 'confirming'
     );
     raise exception 'out-of-area city was accepted';
   exception
@@ -90,10 +90,10 @@ begin
     begin
       insert into public.orders (
         guest_id, product_id, quantity, city, neighborhood, landmark_note,
-        delivery_lat, delivery_lng, payment_method, order_status
+        delivery_lat, delivery_lng, customer_phone, payment_method, order_status
       ) values (
         'zone-guard-test', v_product, 1, v_other_city, v_hood, 'test pin',
-        4.148, 9.293, 'cash_on_delivery', 'confirming'
+        4.148, 9.293, '677000000', 'cash_on_delivery', 'confirming'
       );
       raise exception 'mismatched city/neighbourhood was accepted';
     exception

@@ -22,6 +22,8 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261127010750 | `guest_order_rider` only returns a rider for active orders; dispatch keeps full access |
 | 20261127063451 | `riders_broadcast` only publishes live GPS while the rider is on an active delivery |
 | 20261127063459 | `lookup_guest_order` skips the rebind when the order already belongs to the install |
+| 20261127071355 | `orders_guard_insert` rejects cash orders with an empty contact number; wallet orders keep their number in the payment flow |
+| 20261127072817 | cash contact numbers must be a usable 9-digit Cameroon mobile (+237 / 00237 accepted), mirroring the client's `PaymentPhone.isCameroonNumber` |
 
 Run the transactional checks after a fresh deploy:
 

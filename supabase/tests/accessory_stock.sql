@@ -28,11 +28,11 @@ begin
   -- 1. A normal order takes two hoses off the shelf.
   insert into public.orders (
     guest_id, city, neighborhood, landmark_note,
-    delivery_lat, delivery_lng, quantity, payment_method, order_status,
+    delivery_lat, delivery_lng, quantity, customer_phone, payment_method, order_status,
     accessory_items
   ) values (
     'stock-test', 'Buea', 'Molyko', 'stock test',
-    4.148, 9.293, 0, 'cash', 'confirming',
+    4.148, 9.293, 0, '677000000', 'cash', 'confirming',
     jsonb_build_array(jsonb_build_object('item_id', v_item.id, 'quantity', 2))
   ) returning id into v_order;
 
@@ -53,11 +53,11 @@ begin
   begin
     insert into public.orders (
       guest_id, city, neighborhood, landmark_note,
-      delivery_lat, delivery_lng, quantity, payment_method, order_status,
+      delivery_lat, delivery_lng, quantity, customer_phone, payment_method, order_status,
       accessory_items
     ) values (
       'stock-test', 'Buea', 'Molyko', 'stock test',
-      4.148, 9.293, 0, 'cash', 'confirming',
+      4.148, 9.293, 0, '677000000', 'cash', 'confirming',
       jsonb_build_array(
         jsonb_build_object('item_id', v_item.id, 'quantity', v_item.stock_qty + 1)
       )
