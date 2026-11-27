@@ -83,6 +83,17 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
+/// The asset painted by the melt strip filed under [key].
+String _meltAsset(WidgetTester tester, String key) {
+  final strip = tester.widget<Image>(
+    find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.byType(Image),
+    ),
+  );
+  return (strip.image as AssetImage).assetName;
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -114,27 +125,154 @@ void main() {
     expect(await OnboardingStore.hasSeen(), isTrue);
   });
 
-  testWidgets('every page is full-bleed cover art, centred', (tester) async {
+  testWidgets('the artwork is contained, never cropped, on a 360px phone',
+      (tester) async {
     final state = AppState(demoMode: true);
-    await _pump(tester, state, const OnboardingScreen());
+    await _pump(
+      tester,
+      state,
+      const OnboardingScreen(),
+      size: const Size(360, 800),
+    );
 
-    final page = tester.getSize(find.byType(OnboardingScreen));
+    final page = tester.getRect(find.byType(OnboardingScreen));
     final image = tester.widget<Image>(
       find.byKey(const ValueKey('onboarding-hero')),
     );
-    expect(image.fit, BoxFit.cover);
+    expect(image.fit, BoxFit.contain);
     expect(image.alignment, Alignment.center);
-    expect(
-      tester.getSize(find.byKey(const ValueKey('onboarding-hero'))),
-      page,
-    );
 
-    // The pill painted into the art stays inside the frame, so it is tappable.
+    // Full width of the 586x713 plate: 360 wide, 438 tall, centred, with
+    // charcoal above and below instead of cropped sides.
+    final art = tester.getRect(find.byKey(const ValueKey('onboarding-hero')));
+    expect(art.width, closeTo(page.width, 0.5));
+    expect(art.height, closeTo(page.width * 713 / 586, 0.5));
+    expect(art.center.dx, closeTo(page.center.dx, 0.5));
+
+    // The invisible CTA sits exactly on the pill painted into the picture.
     final cta = tester.getRect(
       find.byKey(const ValueKey('onboarding-continue')),
     );
-    expect(cta.top, greaterThan(0));
-    expect(cta.bottom, lessThanOrEqualTo(page.height));
+    expect(cta.left, closeTo(art.left + 0.0648 * art.width, 0.5));
+    expect(cta.right, closeTo(art.left + 0.9061 * art.width, 0.5));
+    expect(cta.top, closeTo(art.top + 0.8640 * art.height, 0.5));
+    expect(cta.bottom, closeTo(art.top + 0.9593 * art.height, 0.5));
+  });
+
+  testWidgets('the tall slides also keep their full width on a 360px phone',
+      (tester) async {
+    final state = AppState(demoMode: true);
+    await _pump(
+      tester,
+      state,
+      const OnboardingScreen(),
+      size: const Size(360, 800),
+    );
+
+    await tester.drag(
+      find.byKey(const ValueKey('onboarding-carousel')),
+      const Offset(-400, 0),
+    );
+    await tester.pumpAndSettle();
+
+    final art = tester.getRect(find.byKey(const ValueKey('onboarding-hero-2')));
+    expect(art.width, closeTo(360, 0.5));
+    expect(art.height, closeTo(360 * 1306 / 768, 0.5));
+    expect(art.left, closeTo(0, 0.5));
+
+    final cta = tester.getRect(find.byKey(const ValueKey('onboarding-next')));
+    expect(cta.top, closeTo(art.top + 0.88 * art.height, 0.5));
+    expect(cta.bottom, closeTo(art.top + 0.9487 * art.height, 0.5));
+    expect(cta.bottom, lessThanOrEqualTo(800));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('each slide melts its own artwork edge into the plate',
+      (tester) async {
+    final state = AppState(demoMode: true);
+    await _pump(
+      tester,
+      state,
+      const OnboardingScreen(),
+      size: const Size(360, 800),
+    );
+
+    final plate = tester.widget<ColoredBox>(
+      find
+          .descendant(
+            of: find.byType(PageView),
+            matching: find.byType(ColoredBox),
+          )
+          .first,
+    );
+    expect(plate.color, const Color(0xFF1E2226));
+
+    final art = tester.getRect(find.byKey(const ValueKey('onboarding-hero')));
+    final above = tester.getRect(
+      find.byKey(const ValueKey('onboarding-hero-melt-top')),
+    );
+    final below = tester.getRect(
+      find.byKey(const ValueKey('onboarding-hero-melt-bottom')),
+    );
+
+    // Each band runs from the picture's edge to the page edge, so the
+    // artwork's own row sits right on the seam with no gap and no flat line.
+    expect(above.top, closeTo(0, 0.5));
+    expect(above.bottom, closeTo(art.top, 0.5));
+    expect(below.top, closeTo(art.bottom, 0.5));
+    expect(below.bottom, closeTo(800, 0.5));
+    expect(above.width, closeTo(art.width, 0.5));
+    expect(below.left, closeTo(art.left, 0.5));
+
+    // Slide one's lighter #2D3338 top and #2E3137 bottom come from the same
+    // picture stretched over the band, not from a constant behind it.
+    expect(_meltAsset(tester, 'onboarding-hero-melt-top'), kOnboardingHeroAsset);
+    expect(
+      _meltAsset(tester, 'onboarding-hero-melt-bottom'),
+      kOnboardingHeroAsset,
+    );
+    final stretched = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('onboarding-hero-melt-top')),
+        matching: find.byType(Image),
+      ),
+    );
+    expect(stretched.height, greaterThan(above.height));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a tall slide melts its own artwork, not slide one\'s',
+      (tester) async {
+    final state = AppState(demoMode: true);
+    await _pump(
+      tester,
+      state,
+      const OnboardingScreen(),
+      size: const Size(360, 800),
+    );
+
+    await tester.drag(
+      find.byKey(const ValueKey('onboarding-carousel')),
+      const Offset(-400, 0),
+    );
+    await tester.pumpAndSettle();
+
+    final art = tester.getRect(find.byKey(const ValueKey('onboarding-hero-2')));
+    final above = tester.getRect(
+      find.byKey(const ValueKey('onboarding-hero-2-melt-top')),
+    );
+    final below = tester.getRect(
+      find.byKey(const ValueKey('onboarding-hero-2-melt-bottom')),
+    );
+
+    expect(above.bottom, closeTo(art.top, 0.5));
+    expect(below.top, closeTo(art.bottom, 0.5));
+    expect(_meltAsset(tester, 'onboarding-hero-2-melt-top'), kOnboardingSwapAsset);
+    expect(
+      _meltAsset(tester, 'onboarding-hero-2-melt-bottom'),
+      kOnboardingSwapAsset,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('slide one fits a 360px phone without overflowing',

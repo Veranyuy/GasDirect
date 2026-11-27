@@ -9,15 +9,14 @@ import '../theme/app_theme.dart';
 import '../widgets/language_toggle.dart';
 import 'auth_screen.dart';
 
-/// Night palette shared by the three slides. The navy is sampled from the
-/// artwork's own sky, so the illustration melts into the page instead of
-/// sitting in a frame.
-const Color kOnboardingNavy = Color(0xFF2D333A);
-const Color kOnboardingDeep = Color(0xFF191E25);
-const Color kOnboardingMuted = Color(0xFFA9B3C0);
+/// The app charcoal the slides settle into. Every slide paints it edge to edge
+/// in case its artwork cannot be decoded, while the letterboxing above and
+/// below a contained picture is filled from that picture's own edge (see
+/// [_EdgeMelt]), so the artwork melts into the page instead of sitting in a
+/// visible frame.
+const Color kOnboardingCanvas = Color(0xFF1E2226);
 
-/// Slide 1: the supplied lady-orders / cargo-tricycle illustration, cropped out
-/// of its phone mock-up.
+/// Slide 1: the supplied lady-orders / cargo-tricycle illustration.
 const String kOnboardingHeroAsset = 'assets/images/onboarding_slide_1.png';
 
 /// Intrinsic size of [kOnboardingHeroAsset].
@@ -28,13 +27,11 @@ const Size kOnboardingHeroSize = Size(586, 713);
 /// width.
 const Rect kOnboardingHeroCta = Rect.fromLTRB(0.0648, 0.8640, 0.9061, 0.9593);
 
-/// Slides 2 and 3: the tall 9:16 illustrated screens.
+/// Slides 2 and 3: the tall illustrated screens.
 const String kOnboardingSwapAsset = 'assets/images/onboarding_slide_2.png';
 const String kOnboardingShopAsset = 'assets/images/onboarding_slide_3.png';
 
-/// Intrinsic size of both tall slides. The painted dots and "Skip" row is
-/// trimmed off the top: the app draws its own, and a painted copy would sit
-/// half-cropped at the edge on a 9:19 phone.
+/// Intrinsic size of both tall slides.
 const Size kOnboardingTallSize = Size(768, 1306);
 
 /// The baked "NEXT" / "GET STARTED" pill on slides 2 and 3, as fractions of
@@ -93,10 +90,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final t = AuthStrings(state.language);
 
     return Scaffold(
-      backgroundColor: kOnboardingNavy,
+      backgroundColor: kOnboardingCanvas,
       body: Stack(
         children: [
-          const Positioned.fill(child: _NightBackdrop()),
           PageView(
             key: const ValueKey('onboarding-carousel'),
             controller: _pages,
@@ -160,9 +156,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 }
 
-/// One illustrated page. The artwork fills the screen edge to edge and the pill
-/// painted into it is the tap target, so the hit area follows the picture even
-/// when [BoxFit.cover] crops it.
+/// One illustrated page. The artwork is contained on a charcoal plate, so no
+/// part of it is ever cut off, and the pill painted into it stays the tap
+/// target because the hit area is mapped onto the picture's real bounds.
 class _ArtSlide extends StatelessWidget {
   const _ArtSlide({
     required this.asset,
@@ -176,7 +172,8 @@ class _ArtSlide extends StatelessWidget {
 
   final String asset;
 
-  /// Intrinsic size of [asset]; places [cta] on screen once the art is cropped.
+  /// Intrinsic size of [asset]; places [cta] on screen once the art is
+  /// contained.
   final Size artSize;
 
   /// The pill painted into the artwork, as fractions of the artwork.
@@ -191,54 +188,232 @@ class _ArtSlide extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final box = constraints.biggest;
-        final target =
-            _coverRect(box, artSize, cta).intersect(Offset.zero & box);
+        // The whole picture, scaled to the narrower axis and centred, so the
+        // full width of the artwork survives even on a 360px phone.
+        final slide = constraints.biggest;
+        final art = _containRect(slide, artSize);
+        final target = Rect.fromLTRB(
+          art.left + cta.left * art.width,
+          art.top + cta.top * art.height,
+          art.left + cta.right * art.width,
+          art.top + cta.bottom * art.height,
+        );
 
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: Image.asset(
-                asset,
-                key: ValueKey(imageKey),
-                fit: BoxFit.cover,
-                alignment: Alignment.center,
-                filterQuality: FilterQuality.medium,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => _ArtFallback(label: buttonLabel),
-              ),
-            ),
-            Positioned.fromRect(
-              rect: target,
-              child: Semantics(
-                button: true,
-                label: buttonLabel,
-                child: GestureDetector(
-                  key: ValueKey(buttonKey),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onPressed,
-                  child: const SizedBox.expand(),
+        return ColoredBox(
+          color: kOnboardingCanvas,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              Positioned.fill(
+                child: _EdgeMelt(
+                  asset: asset,
+                  art: art,
+                  slide: slide,
+                  keyPrefix: imageKey,
                 ),
               ),
-            ),
-          ],
+              Positioned.fromRect(
+                rect: art,
+                child: Image.asset(
+                  asset,
+                  key: ValueKey(imageKey),
+                  fit: BoxFit.contain,
+                  alignment: Alignment.center,
+                  filterQuality: FilterQuality.medium,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => _ArtFallback(label: buttonLabel),
+                ),
+              ),
+              Positioned.fromRect(
+                rect: target,
+                child: Semantics(
+                  button: true,
+                  label: buttonLabel,
+                  child: GestureDetector(
+                    key: ValueKey(buttonKey),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onPressed,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
   }
 }
 
-/// Where [fractions] — a rect in 0..1 artwork space — lands once the artwork is
-/// cropped to fill [box] with [BoxFit.cover] and centred.
-Rect _coverRect(Size box, Size art, Rect fractions) {
-  final scale = math.max(box.width / art.width, box.height / art.height);
-  final left = (box.width - art.width * scale) / 2;
-  final top = (box.height - art.height * scale) / 2;
-  return Rect.fromLTRB(
-    left + fractions.left * art.width * scale,
-    top + fractions.top * art.height * scale,
-    left + fractions.right * art.width * scale,
-    top + fractions.bottom * art.height * scale,
+/// Continues a contained picture's own top and bottom edge into the bands the
+/// letterboxing leaves behind, so the artwork's colour, glow and grain carry
+/// out of the frame instead of meeting a flat plate at a hard line.
+class _EdgeMelt extends StatelessWidget {
+  const _EdgeMelt({
+    required this.asset,
+    required this.art,
+    required this.slide,
+    required this.keyPrefix,
+  });
+
+  final String asset;
+
+  /// Where the contained picture landed, in slide coordinates.
+  final Rect art;
+
+  final Size slide;
+  final String keyPrefix;
+
+  @override
+  Widget build(BuildContext context) {
+    final above = Rect.fromLTWH(art.left, 0, art.width, art.top);
+    final below = Rect.fromLTWH(
+      art.left,
+      art.bottom,
+      art.width,
+      slide.height - art.bottom,
+    );
+
+    return Stack(
+      clipBehavior: Clip.hardEdge,
+      children: [
+        if (above.height > 0.5)
+          Positioned.fromRect(
+            rect: above,
+            child: _EdgeStrip(
+              key: ValueKey('$keyPrefix-melt-top'),
+              asset: asset,
+              art: art,
+              bandHeight: above.height,
+              fromTop: true,
+            ),
+          ),
+        if (below.height > 0.5)
+          Positioned.fromRect(
+            rect: below,
+            child: _EdgeStrip(
+              key: ValueKey('$keyPrefix-melt-bottom'),
+              asset: asset,
+              art: art,
+              bandHeight: below.height,
+              fromTop: false,
+            ),
+          ),
+        // Painted over the strips: the melt is strongest where it meets the
+        // picture and settles into the page colour out at the screen edge.
+        if (above.height > 0.5)
+          Positioned.fromRect(
+            rect: above,
+            child: const _MeltFade(fromTop: true),
+          ),
+        if (below.height > 0.5)
+          Positioned.fromRect(
+            rect: below,
+            child: const _MeltFade(fromTop: false),
+          ),
+      ],
+    );
+  }
+}
+
+/// The picture's rim, mirrored and stretched to fill the band the letterboxing
+/// left. The row on the seam is the artwork's own last row, so the join is
+/// invisible; the stretch turns the rest into a soft wash of that edge.
+class _EdgeStrip extends StatelessWidget {
+  const _EdgeStrip({
+    super.key,
+    required this.asset,
+    required this.art,
+    required this.bandHeight,
+    required this.fromTop,
+  });
+
+  final String asset;
+  final Rect art;
+  final double bandHeight;
+  final bool fromTop;
+
+  /// How much of the picture's edge is spread across the band, in logical
+  /// pixels. Only the rim itself: a wider slice would drag the pill painted
+  /// into the artwork up into the band, so keep this under the closest thing
+  /// the artwork draws to its edge (slide one's pill sits ~18px above it).
+  static const double _sample = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final stretch = bandHeight / math.min(bandHeight, _sample);
+    final height = art.height * stretch;
+
+    // Mirrored and pushed so that the artwork's own rim lands on the seam:
+    // the band leaves the picture along its edge, and that edge (the warm
+    // bottom of slide three, the glow at the top of slide one) stays next to
+    // the picture instead of hiding under the fade.
+    return ClipRect(
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: fromTop ? bandHeight - height : 0,
+            height: height,
+            child: Transform.flip(
+              flipY: true,
+              // Bilinear, not the mipmapped 'medium': a mip level averages
+              // rows, so the stretched edge comes out duller than the picture
+              // it has to meet and leaves the very line this removes.
+              child: Image.asset(
+                asset,
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.low,
+                gaplessPlayback: true,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Fades a melt strip into [kOnboardingCanvas] away from the picture, so the
+/// band settles into the page instead of glowing to the screen edge. The fade
+/// is linear across the whole band: a stop in the middle would kink the
+/// gradient there, and that faint line reads as the seam it is meant to hide.
+class _MeltFade extends StatelessWidget {
+  const _MeltFade({required this.fromTop});
+
+  final bool fromTop;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
+          end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
+          colors: [
+            kOnboardingCanvas,
+            kOnboardingCanvas.withValues(alpha: 0),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Where artwork of [art] lands inside [box] with `BoxFit.contain` and
+/// `Alignment.center`: fully visible, letterboxed along the longer axis.
+Rect _containRect(Size box, Size art) {
+  if (art.width <= 0 || art.height <= 0) return Offset.zero & box;
+  final scale = math.min(box.width / art.width, box.height / art.height);
+  final width = art.width * scale;
+  final height = art.height * scale;
+  return Rect.fromLTWH(
+    (box.width - width) / 2,
+    (box.height - height) / 2,
+    width,
+    height,
   );
 }
 
@@ -252,7 +427,7 @@ class _ArtFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kOnboardingDeep,
+      color: kOnboardingCanvas,
       child: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -336,23 +511,6 @@ class _SkipButton extends StatelessWidget {
           fontSize: 13,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.2,
-        ),
-      ),
-    );
-  }
-}
-
-class _NightBackdrop extends StatelessWidget {
-  const _NightBackdrop();
-
-  @override
-  Widget build(BuildContext context) {
-    return const DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [kOnboardingDeep, kOnboardingNavy],
         ),
       ),
     );
