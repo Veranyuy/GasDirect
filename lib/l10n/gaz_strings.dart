@@ -11,9 +11,6 @@ enum AppLanguage {
   const AppLanguage(this.code);
 
   final String code;
-
-  static AppLanguage fromCode(String? code) =>
-      code == AppLanguage.fr.code ? AppLanguage.fr : AppLanguage.en;
 }
 
 /// All customer-facing copy in English and French.

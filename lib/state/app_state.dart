@@ -99,6 +99,7 @@ class AppState extends ChangeNotifier {
   /// Injectable so tests can pin the depletion estimate to a fixed day.
   final DateTime Function() _clock;
 
+  /// English at launch; the EN | FR pill changes it for the running session.
   AppLanguage language;
 
   /// Null until the customer opts into the usage survey.

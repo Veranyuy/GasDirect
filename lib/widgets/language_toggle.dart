@@ -21,7 +21,6 @@ class LanguageToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      key: const ValueKey('language-toggle'),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: AppColors.white,

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../l10n/gaz_strings.dart';
 import '../models/gas_product.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -101,8 +100,6 @@ class _HomeScreenState extends State<HomeScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: _HomeHeader(
-              language: state.language,
-              onLanguageChanged: state.setLanguage,
               isAdmin: state.isAdmin,
               onOpenAdmin: () => openAdminPanel(context),
               onOpsLongPress: () => openDispatchConsole(context),
@@ -299,15 +296,10 @@ class _CatalogueUnavailable extends StatelessWidget {
 
 class _HomeHeader extends StatelessWidget {
   const _HomeHeader({
-    required this.language,
-    required this.onLanguageChanged,
     required this.isAdmin,
     required this.onOpenAdmin,
     required this.onOpsLongPress,
   });
-
-  final AppLanguage language;
-  final ValueChanged<AppLanguage> onLanguageChanged;
 
   /// Only an authenticated admin ever sees the shield button.
   final bool isAdmin;
@@ -318,7 +310,8 @@ class _HomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = GazScope.of(context).t;
+    final state = GazScope.of(context);
+    final t = state.t;
 
     return Row(
       children: [
@@ -384,7 +377,10 @@ class _HomeHeader extends StatelessWidget {
               color: AppColors.ink,
             ),
           ),
-        LanguageToggle(language: language, onChanged: onLanguageChanged),
+        LanguageToggle(
+          language: state.language,
+          onChanged: state.setLanguage,
+        ),
       ],
     );
   }

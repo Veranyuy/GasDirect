@@ -14,7 +14,6 @@ import 'data/gas_repository.dart';
 import 'data/order_feed.dart';
 import 'data/payment_service.dart';
 import 'data/supabase_gas_repository.dart';
-import 'l10n/gaz_strings.dart';
 import 'screens/admin_sign_in_screen.dart';
 import 'screens/splash_screen.dart';
 import 'state/app_state.dart';
@@ -84,7 +83,6 @@ class GazDirectApp extends StatefulWidget {
     this.payments,
     this.admin,
     this.auth,
-    this.language = AppLanguage.en,
   });
 
   final GasRepository? repository;
@@ -93,7 +91,6 @@ class GazDirectApp extends StatefulWidget {
   final PaymentGateway? payments;
   final AdminGateway? admin;
   final AuthGateway? auth;
-  final AppLanguage language;
 
   @override
   State<GazDirectApp> createState() => _GazDirectAppState();
@@ -107,7 +104,6 @@ class _GazDirectAppState extends State<GazDirectApp> {
     payments: widget.payments,
     admin: widget.admin,
     auth: widget.auth,
-    language: widget.language,
   );
 
   /// True while an admin route is on top, so the panel can use the whole
