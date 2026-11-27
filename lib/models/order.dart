@@ -1,0 +1,253 @@
+import 'gas_product.dart';
+import 'payment_method.dart';
+import 'payment_status.dart';
+import 'rider.dart';
+import 'shop_item.dart';
+
+/// Lifecycle used by the `orders.order_status` column.
+///
+/// Dispatch moves strictly forward:
+/// confirming → picked_up → en_route → arrived → delivered.
+enum OrderStatus {
+  pending('pending', 0),
+  confirmed('confirming', 1),
+  pickedUp('picked_up', 2),
+  enRoute('en_route', 3),
+  arrived('arrived', 4),
+  delivered('delivered', 5),
+  cancelled('cancelled', -1);
+
+  const OrderStatus(this.id, this.step);
+
+  /// Value stored in `orders.order_status`.
+  final String id;
+
+  /// Position on the delivery journey (0 before confirmation, -1 cancelled).
+  final int step;
+
+  /// The five steps shown on the tracking progress rail.
+  static const List<OrderStatus> journey = [
+    OrderStatus.confirmed,
+    OrderStatus.pickedUp,
+    OrderStatus.enRoute,
+    OrderStatus.arrived,
+    OrderStatus.delivered,
+  ];
+
+  bool get isActive =>
+      this != OrderStatus.delivered && this != OrderStatus.cancelled;
+
+  bool get isClosed => !isActive;
+
+  /// Next step dispatch may move to, or null once closed/delivered.
+  OrderStatus? get next {
+    if (!isActive) return null;
+    final index = journey.indexOf(this);
+    if (index < 0) return journey.first;
+    return index + 1 < journey.length ? journey[index + 1] : null;
+  }
+
+  static OrderStatus fromId(String? id) => switch (id) {
+        'pending' => pending,
+        'confirming' || 'confirmed' => confirmed,
+        'picked_up' => pickedUp,
+        'en_route' || 'on_the_way' || 'in_transit' => enRoute,
+        'arrived' => arrived,
+        'delivered' => delivered,
+        'cancelled' => cancelled,
+        _ => pending,
+      };
+}
+
+/// Row shape for the `orders` table.
+class Order {
+  const Order({
+    required this.id,
+    required this.productId,
+    required this.brand,
+    required this.sizeKg,
+    required this.quantity,
+    required this.unitPriceFcfa,
+    required this.deliveryFeeFcfa,
+    required this.zoneName,
+    required this.landmark,
+    required this.latitude,
+    required this.longitude,
+    required this.paymentMethod,
+    required this.status,
+    required this.createdAt,
+    this.paymentStatus = PaymentStatus.pending,
+    this.customerPhone = '',
+    this.rider,
+    this.accessories = const [],
+  });
+
+  final String id;
+  final String productId;
+  final String brand;
+  final double sizeKg;
+  final int quantity;
+  final int unitPriceFcfa;
+  final int deliveryFeeFcfa;
+  final String zoneName;
+  final String landmark;
+  final double latitude;
+  final double longitude;
+  final PaymentMethod paymentMethod;
+  final OrderStatus status;
+  final DateTime createdAt;
+
+  /// Server-owned payment state (`orders.payment_status`).
+  final PaymentStatus paymentStatus;
+
+  /// Wallet number used for mobile money, empty for cash.
+  final String customerPhone;
+  final Rider? rider;
+
+  /// Shop extras delivered with this order, priced by the server on insert.
+  final List<AccessoryLine> accessories;
+
+  /// True when the order includes a cylinder refill. Accessories-only orders
+  /// carry no gas product and a quantity of 0.
+  bool get hasGas => productId.isNotEmpty && quantity > 0;
+
+  int get gasSubtotalFcfa => unitPriceFcfa * quantity;
+
+  int get accessoriesTotalFcfa =>
+      accessories.fold(0, (sum, line) => sum + line.totalFcfa);
+
+  int get subtotalFcfa => gasSubtotalFcfa + accessoriesTotalFcfa;
+  int get totalFcfa => subtotalFcfa + deliveryFeeFcfa;
+
+  String get itemLabel => '$brand (${sizeKg.toStringAsFixed(1)} KG) x$quantity';
+
+  /// Short human-readable reference. Supabase rows use UUID primary keys.
+  String get code {
+    if (id.startsWith('GD-')) return id;
+    final compact = id.replaceAll('-', '');
+    final short = compact.length >= 6 ? compact.substring(0, 6) : compact;
+    return 'GD-${short.toUpperCase()}';
+  }
+
+  /// Merge a realtime update without losing the rest of the row snapshot.
+  Order copyWith({
+    OrderStatus? status,
+    PaymentStatus? paymentStatus,
+    Rider? rider,
+  }) =>
+      Order(
+        id: id,
+        productId: productId,
+        brand: brand,
+        sizeKg: sizeKg,
+        quantity: quantity,
+        unitPriceFcfa: unitPriceFcfa,
+        deliveryFeeFcfa: deliveryFeeFcfa,
+        zoneName: zoneName,
+        landmark: landmark,
+        latitude: latitude,
+        longitude: longitude,
+        paymentMethod: paymentMethod,
+        status: status ?? this.status,
+        createdAt: createdAt,
+        paymentStatus: paymentStatus ?? this.paymentStatus,
+        customerPhone: customerPhone,
+        rider: rider ?? this.rider,
+        accessories: accessories,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'product_id': productId,
+        'quantity': quantity,
+        'unit_price_fcfa': unitPriceFcfa,
+        'delivery_fee_fcfa': deliveryFeeFcfa,
+        'zone_name': zoneName,
+        'landmark': landmark,
+        'latitude': latitude,
+        'longitude': longitude,
+        'payment_method': paymentMethod.id,
+        'payment_status': paymentStatus.id,
+        'customer_phone': customerPhone,
+        'status': status.id,
+        'created_at': createdAt.toIso8601String(),
+        'rider_id': rider?.id,
+        'accessory_items': [
+          for (final line in accessories) line.toSnapshot(),
+        ],
+      };
+
+  factory Order.fromJson(Map<String, dynamic> json) => Order(
+        id: json['id'] as String,
+        productId: json['product_id'] as String,
+        brand: json['brand'] as String? ?? 'Tradex',
+        sizeKg: (json['size_kg'] as num?)?.toDouble() ?? 12.5,
+        quantity: (json['quantity'] as num?)?.toInt() ?? 1,
+        unitPriceFcfa: (json['unit_price_fcfa'] as num).toInt(),
+        deliveryFeeFcfa: (json['delivery_fee_fcfa'] as num).toInt(),
+        zoneName: json['zone_name'] as String? ?? 'Molyko, Buea',
+        landmark: json['landmark'] as String? ?? '',
+        latitude: (json['latitude'] as num?)?.toDouble() ?? 4.148,
+        longitude: (json['longitude'] as num?)?.toDouble() ?? 9.293,
+        paymentMethod: PaymentMethod.fromId(json['payment_method'] as String?),
+        status: OrderStatus.fromId(json['status'] as String?),
+        paymentStatus: PaymentStatus.fromId(json['payment_status'] as String?),
+        customerPhone: json['customer_phone'] as String? ?? '',
+        createdAt:
+            DateTime.tryParse(json['created_at'] as String? ?? '') ??
+                DateTime.now(),
+        rider: json['rider'] is Map<String, dynamic>
+            ? Rider.fromJson(json['rider'] as Map<String, dynamic>)
+            : null,
+        accessories: accessoryLinesFromJson(json['accessory_items']),
+      );
+}
+
+final List<Order> demoOrders = [
+  Order(
+    id: 'GD-2418',
+    productId: 'tradex-12-5',
+    brand: 'Tradex',
+    sizeKg: 12.5,
+    quantity: 1,
+    unitPriceFcfa: 7900,
+    deliveryFeeFcfa: 800,
+    zoneName: 'Molyko Zone',
+    landmark: "Bong's Hostel, 2nd floor, black gate",
+    latitude: 4.148,
+    longitude: 9.293,
+    paymentMethod: PaymentMethod.mtnMomo,
+    status: OrderStatus.pickedUp,
+    paymentStatus: PaymentStatus.paid,
+    customerPhone: '671234567',
+    createdAt: DateTime(2026, 11, 19, 18, 42),
+    rider: demoRider,
+  ),
+  Order(
+    id: 'GD-2377',
+    productId: 'sctm-12-5',
+    brand: 'SCTM',
+    sizeKg: 12.5,
+    quantity: 1,
+    unitPriceFcfa: 8000,
+    deliveryFeeFcfa: 800,
+    zoneName: 'Molyko Zone',
+    landmark: "Bong's Hostel, 2nd floor, black gate",
+    latitude: 4.148,
+    longitude: 9.293,
+    paymentMethod: PaymentMethod.cashOnDelivery,
+    status: OrderStatus.delivered,
+    paymentStatus: PaymentStatus.paid,
+    createdAt: DateTime(2026, 11, 12, 9, 5),
+  ),
+];
+
+/// A ready-to-place cart line used by the checkout screen.
+class CartLine {
+  const CartLine({required this.product, this.quantity = 1});
+
+  final GasProduct product;
+  final int quantity;
+
+  int get subtotalFcfa => product.priceFcfa * quantity;
+}

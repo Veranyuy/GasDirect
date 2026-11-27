@@ -1,0 +1,22 @@
+# Release signing for GazDirect.
+#
+# 1. Create an upload keystore (keep it OUT of version control):
+#
+#    keytool -genkey -v \
+#      -keystore android/app/upload-keystore.jks \
+#      -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+#
+# 2. Copy this file to android/key.properties and fill in the values.
+#    storeFile is relative to android/app.
+# 3. Build the store artefact:
+#
+#    flutter build appbundle --release --dart-define=ENABLE_MOBILE_MONEY=false
+#
+# android/key.properties, *.jks and *.keystore are git-ignored. Without the
+# properties file Gradle falls back to debug signing (fine for local runs, not
+# for Play).
+
+storePassword=change-me
+keyPassword=change-me
+keyAlias=upload
+storeFile=upload-keystore.jks

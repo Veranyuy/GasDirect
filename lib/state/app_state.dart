@@ -1,0 +1,684 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import '../config/launch_flags.dart';
+
+import '../data/dispatch_service.dart';
+import '../data/gas_repository.dart';
+import '../data/offline_cache.dart';
+import '../data/order_feed.dart';
+import '../data/payment_prefs.dart';
+import '../data/payment_service.dart';
+import '../l10n/gaz_strings.dart';
+import '../l10n/language_store.dart';
+import '../models/delivery_zone.dart';
+import '../models/gas_product.dart';
+import '../models/order.dart';
+import '../models/payment_method.dart';
+import '../models/rider.dart';
+import '../models/shop_item.dart';
+import '../utils/payment_phone.dart';
+
+const String kDefaultLandmark = "Bong's Hostel, 2nd floor, black gate";
+const String kDefaultZoneName = 'Molyko, Buea';
+const double kDefaultLatitude = 4.148;
+const double kDefaultLongitude = 9.293;
+
+/// Single source of truth for the order flow. Mirrors Supabase snapshots and
+/// applies realtime status/rider fixes pushed by [OrderFeed].
+class AppState extends ChangeNotifier {
+  AppState({
+    GasRepository? repository,
+    OrderFeed? feed,
+    DispatchGateway? dispatch,
+    PaymentGateway? payments,
+    bool? mobileMoneyEnabled,
+    bool? demoMode,
+    this.language = AppLanguage.en,
+    this.networkTimeout = const Duration(seconds: 15),
+    this.orderTimeout = const Duration(seconds: 25),
+  })  : _demoMode = demoMode ?? kDebugMode,
+        mobileMoneyEnabled = mobileMoneyEnabled ?? kEnableMobileMoney,
+        _paymentMethod = (mobileMoneyEnabled ?? kEnableMobileMoney)
+            ? PaymentMethod.mtnMomo
+            : PaymentMethod.cashOnDelivery,
+        _repository = repository ??
+            ((demoMode ?? kDebugMode)
+                ? const MockGasRepository()
+                : const UnavailableGasRepository()),
+        _feed = feed ?? const SilentOrderFeed(),
+        _dispatch = dispatch ??
+            ((demoMode ?? kDebugMode)
+                ? MockDispatchGateway()
+                : const UnavailableDispatchGateway()),
+        _payments = payments ??
+            ((demoMode ?? kDebugMode)
+                ? MockPaymentGateway()
+                : const OfflinePaymentGateway()) {
+    if (_demoMode) _seedDemoData();
+    _paymentSub = _payments.settlements.listen(_applyPaymentResult);
+  }
+
+  final GasRepository _repository;
+  final OrderFeed _feed;
+  final DispatchGateway _dispatch;
+  final PaymentGateway _payments;
+
+  /// Ceiling for reads and unlocks; a dead mobile link must resolve into an
+  /// error state instead of hanging a spinner.
+  final Duration networkTimeout;
+
+  /// Ceiling for order placement and payment initiation.
+  final Duration orderTimeout;
+
+  /// Launch switch for MTN MoMo / Orange Money (cash-only by default).
+  final bool mobileMoneyEnabled;
+
+  /// Debug/test fixtures only; release builds start empty and load or restore.
+  final bool _demoMode;
+
+  AppLanguage language;
+
+  List<GasProduct> _products = const [];
+  List<DeliveryZone> _zones = const [];
+  List<Order> _orders = const [];
+  List<ShopItem> _shopItems = const [];
+
+  /// Extras cart keyed by `shop_items.id`; the quantity is per line.
+  final Map<String, int> _cart = {};
+
+  /// True when the cart is checked out without a cylinder refill.
+  bool _accessoriesOnly = false;
+
+  String? _selectedProductId;
+  int _quantity = 1;
+  PaymentMethod _paymentMethod;
+
+  /// Number typed at checkout; persisted once an order is placed.
+  String _paymentPhone = '';
+
+  String _landmark = kDefaultLandmark;
+  double _latitude = kDefaultLatitude;
+  double _longitude = kDefaultLongitude;
+  String _zoneName = kDefaultZoneName;
+
+  Order? _activeOrder;
+  bool _loading = false;
+
+  /// True while the last catalogue/order fetch failed or timed out.
+  bool _offline = false;
+
+  StreamSubscription<OrderStatusEvent>? _orderSub;
+  StreamSubscription<RiderFix>? _riderSub;
+  StreamSubscription<PaymentResult>? _paymentSub;
+  String? _dispatchError;
+
+  List<GasProduct> get products => _products;
+  List<DeliveryZone> get zones => _zones;
+  List<Order> get orders => _orders;
+  List<ShopItem> get shopItems => _shopItems;
+
+  /// Snapshot of the cart, in catalogue order.
+  List<AccessoryLine> get cartLines => [
+        for (final item in _shopItems)
+          if ((_cart[item.id] ?? 0) > 0)
+            AccessoryLine.fromShopItem(item, _cart[item.id]!),
+      ];
+
+  int get cartCount => _cart.values.fold(0, (sum, qty) => sum + qty);
+  int get cartTotalFcfa =>
+      cartLines.fold(0, (sum, line) => sum + line.totalFcfa);
+  bool get hasCart => _cart.isNotEmpty;
+  bool get accessoriesOnly => _accessoriesOnly;
+
+  int quantityFor(String itemId) => _cart[itemId] ?? 0;
+  bool get isLoading => _loading;
+  bool get isOffline => _offline;
+
+  /// False only before the first successful load on a fresh install.
+  bool get hasCatalogue => _products.isNotEmpty;
+  int get quantity => _quantity;
+  PaymentMethod get paymentMethod => _paymentMethod;
+  String get paymentPhone => _paymentPhone;
+  String get landmark => _landmark;
+  double get latitude => _latitude;
+  double get longitude => _longitude;
+  String get zoneName => _zoneName;
+  Order? get activeOrder => _activeOrder;
+
+  /// Last dispatch PIN failure: `invalid`, `locked` or `offline`.
+  String? get dispatchError => _dispatchError;
+  bool get dispatchUnlocked => _dispatch.isSignedIn;
+
+  /// Localised copy; screens rebuild because [AppState] is a [ChangeNotifier].
+  GazStrings get t => GazStrings(language);
+
+  void setLanguage(AppLanguage next) {
+    if (language == next) return;
+    language = next;
+    LanguageStore.save(next);
+    notifyListeners();
+  }
+
+  String get coordinatesLabel =>
+      '${_latitude.toStringAsFixed(3)}, ${_longitude.toStringAsFixed(3)}';
+
+  GasProduct get selectedProduct {
+    if (_products.isEmpty) {
+      throw StateError('The gas catalogue is not loaded');
+    }
+    return _products.firstWhere(
+        (product) => product.id == _selectedProductId,
+        orElse: () => _products.firstWhere(
+          (product) => product.isLastOrdered,
+          orElse: () => _products.first,
+        ),
+    );
+  }
+
+  /// Resolves the zone for [zoneName], which may be a full label
+  /// ("Mile 4, Limbe") or just the neighbourhood ("Mile 4").
+  DeliveryZone get selectedZone {
+    if (_zones.isEmpty) {
+      throw StateError('Delivery zones are not loaded');
+    }
+    final label = _zoneName.trim().toLowerCase();
+    for (final zone in _zones) {
+      final full = zone.name.toLowerCase();
+      final neighborhood = full.split(',').first.trim();
+      if (label == full ||
+          label == neighborhood ||
+          label.startsWith('$neighborhood,')) {
+        return zone;
+      }
+    }
+    return _zones.first;
+  }
+
+  int get gasSubtotalFcfa =>
+      _accessoriesOnly ? 0 : selectedProduct.priceFcfa * _quantity;
+  int get subtotalFcfa => gasSubtotalFcfa + cartTotalFcfa;
+  int get deliveryFeeFcfa => selectedZone.feeFcfa;
+  int get totalFcfa => subtotalFcfa + deliveryFeeFcfa;
+
+  Order? orderById(String id) {
+    for (final order in _orders) {
+      if (order.id == id) return order;
+    }
+    return null;
+  }
+
+  /// Called once by the splash screen; keeps saved data and flags offline
+  /// when the link is down.
+  Future<void> load() async {
+    _paymentPhone = await PaymentPrefs.load();
+    _loading = true;
+    notifyListeners();
+    try {
+      final results = await _bounded(Future.wait([
+        _repository.fetchProducts(),
+        _repository.fetchZones(),
+        _repository.fetchOrders(),
+        _repository.fetchShopItems(),
+      ]));
+      final products = results[0] as List<GasProduct>;
+      final zones = results[1] as List<DeliveryZone>;
+      final orders = results[2] as List<Order>;
+      if (products.isNotEmpty) _products = products;
+      if (zones.isNotEmpty) _zones = zones;
+      _orders = orders;
+      final shopItems = results[3] as List<ShopItem>;
+      if (shopItems.isNotEmpty) _shopItems = shopItems;
+      _adoptActiveOrder();
+      _offline = false;
+      if (!_demoMode) await _saveCache();
+    } catch (error) {
+      _offline = true;
+      if (!_demoMode) await _restoreCache();
+      debugPrint('GazDirect: falling back to saved data ($error)');
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Writes the last good snapshot so a release launch can start offline.
+  Future<void> _saveCache() async {
+    await OfflineCache.save(
+      OfflineSnapshot(
+        products: _products,
+        zones: _zones,
+        shopItems: _shopItems,
+        orders: _orders,
+      ),
+    );
+  }
+
+  /// Restores the cached snapshot, keeping any lists already in memory.
+  Future<void> _restoreCache() async {
+    final cached = await OfflineCache.load();
+    if (cached == null) return;
+    if (cached.products.isNotEmpty) _products = cached.products;
+    if (cached.zones.isNotEmpty) _zones = cached.zones;
+    if (cached.shopItems.isNotEmpty) _shopItems = cached.shopItems;
+    _orders = cached.orders;
+    _adoptActiveOrder();
+  }
+
+  /// Demo fixtures are seeded only for debug builds and tests.
+  void _seedDemoData() {
+    _products = List.of(demoProducts);
+    _zones = List.of(demoZones);
+    _orders = List.of(demoOrders);
+    _shopItems = List.of(demoShopItems);
+  }
+
+  void selectProduct(GasProduct product, {int quantity = 1}) {
+    _selectedProductId = product.id;
+    _quantity = quantity;
+    notifyListeners();
+  }
+
+  void selectPaymentMethod(PaymentMethod method) {
+    // A cash-only launch ignores any wallet choice instead of failing later.
+    final next = method.isMobileMoney && !mobileMoneyEnabled
+        ? PaymentMethod.cashOnDelivery
+        : method;
+    if (_paymentMethod == next) return;
+    _paymentMethod = next;
+    notifyListeners();
+  }
+
+  void setPaymentPhone(String value) {
+    if (_paymentPhone == value) return;
+    _paymentPhone = value;
+    notifyListeners();
+  }
+
+  void updateLandmark(String value) {
+    _landmark = value;
+    notifyListeners();
+  }
+
+  void confirmLocation({
+    required String landmark,
+    required double latitude,
+    required double longitude,
+    String? zoneName,
+  }) {
+    _landmark = landmark.trim().isEmpty ? kDefaultLandmark : landmark.trim();
+    _latitude = latitude;
+    _longitude = longitude;
+    if (zoneName != null) _zoneName = zoneName;
+    notifyListeners();
+  }
+
+  /// Builds the order shown on checkout, without persisting it yet.
+  Order buildDraftOrder() {
+    final product = selectedProduct;
+    return Order(
+      id: 'GD-${DateTime.now().millisecondsSinceEpoch % 100000}',
+      productId: _accessoriesOnly ? '' : product.id,
+      brand: _accessoriesOnly ? '' : product.brand,
+      sizeKg: product.sizeKg,
+      quantity: _accessoriesOnly ? 0 : _quantity,
+      unitPriceFcfa: _accessoriesOnly ? 0 : product.priceFcfa,
+      deliveryFeeFcfa: deliveryFeeFcfa,
+      zoneName: '${selectedZone.name.split(',').first} Zone',
+      landmark: _landmark,
+      latitude: _latitude,
+      longitude: _longitude,
+      paymentMethod: _paymentMethod,
+      status: OrderStatus.confirmed,
+      createdAt: DateTime.now(),
+      accessories: cartLines,
+      customerPhone: _paymentMethod.isMobileMoney
+          ? PaymentPhone.normalize(_paymentPhone)
+          : '',
+    );
+  }
+
+  Future<Order> placeOrder() async {
+    final draft = buildDraftOrder();
+    final saved = await _repository.createOrder(draft).timeout(orderTimeout);
+    _orders = [saved, ..._orders];
+    _activeOrder = saved;
+    _startWatching(saved);
+    // Reaching the server proves the link is back.
+    _offline = false;
+    // The extras were bought with this order; start the next one empty.
+    _cart.clear();
+    _accessoriesOnly = false;
+    if (saved.paymentMethod.isMobileMoney) {
+      _paymentPhone = PaymentPhone.normalize(_paymentPhone);
+      await PaymentPrefs.save(_paymentPhone);
+    }
+    if (!_demoMode) await _saveCache();
+    notifyListeners();
+    return saved;
+  }
+
+  // --- Shop / accessories --------------------------------------------------
+
+  void addShopItem(ShopItem item) {
+    if (!item.inStock) return;
+    final current = _cart[item.id] ?? 0;
+    if (current >= item.stockQty) return;
+    _cart[item.id] = current + 1;
+    notifyListeners();
+  }
+
+  void removeShopItem(ShopItem item) {
+    final current = _cart[item.id] ?? 0;
+    if (current <= 1) {
+      _cart.remove(item.id);
+    } else {
+      _cart[item.id] = current - 1;
+    }
+    if (_cart.isEmpty) _accessoriesOnly = false;
+    notifyListeners();
+  }
+
+  void clearShopCart() {
+    _cart.clear();
+    _accessoriesOnly = false;
+    notifyListeners();
+  }
+
+  /// Switches checkout between "with my cylinder" and "extras only".
+  void setAccessoriesOnly(bool value) {
+    final next = value && hasCart;
+    if (_accessoriesOnly == next) return;
+    _accessoriesOnly = next;
+    notifyListeners();
+  }
+
+  // --- Payments ------------------------------------------------------------
+
+  /// Starts a mobile money collection through the payment server.
+  ///
+  /// Cash orders are paid on delivery, so they never reach this path.
+  Future<PaymentResult> startPayment(Order order, {String? phone}) async {
+    if (!mobileMoneyEnabled || !order.paymentMethod.isMobileMoney) {
+      throw const PaymentException('mobile_money_unavailable');
+    }
+    final number = PaymentPhone.normalize(phone ?? _paymentPhone);
+    if (!PaymentPhone.isValid(number, order.paymentMethod)) {
+      throw const PaymentException('invalid_phone');
+    }
+    _paymentPhone = number;
+    final result = await _payments
+        .initiate(
+          order: order,
+          method: order.paymentMethod,
+          phone: number,
+        )
+        // A hung collection must fail into the retry card, not a spinner.
+        .timeout(
+          orderTimeout,
+          onTimeout: () => throw const PaymentException('timeout'),
+        );
+    _applyPaymentResult(result);
+    return result;
+  }
+
+  void _applyPaymentResult(PaymentResult result) {
+    final index = _orders.indexWhere((order) => order.id == result.orderId);
+    if (index < 0) return;
+    final current = _orders[index];
+    if (current.paymentStatus == result.status) return;
+    final updated = current.copyWith(paymentStatus: result.status);
+    _orders = List.of(_orders)..[index] = updated;
+    if (_activeOrder?.id == updated.id) _activeOrder = updated;
+    debugPrint(
+      'GazDirect payment: ${updated.code} -> ${updated.paymentStatus.id}',
+    );
+    notifyListeners();
+  }
+
+  /// Re-orders the most recent cylinder with the saved delivery details.
+  void reorderLast() {
+    // A fresh install that is offline has no catalogue to reorder from.
+    if (_products.isEmpty) return;
+    final last = _orders.isNotEmpty ? _orders.first : null;
+    final match = _products.where(
+      (product) => product.id == (last?.productId ?? selectedProduct.id),
+    );
+    if (match.isNotEmpty) _selectedProductId = match.first.id;
+    _quantity = last?.quantity ?? 1;
+    notifyListeners();
+  }
+
+  // --- Live tracking -------------------------------------------------------
+
+  Stream<IncomingOrder> get incomingDispatchOrders => _feed.incomingOrders();
+
+  /// Re-reads the order snapshot after a missed realtime frame, a tab switch
+  /// or a reconnect. Returns false so screens can offer a retry when the
+  /// network is still down.
+  Future<bool> refreshOrders() async {
+    try {
+      _orders = await _bounded(_repository.fetchOrders());
+      _adoptActiveOrder();
+      _offline = false;
+      if (!_demoMode) await _saveCache();
+      notifyListeners();
+      return true;
+    } catch (error) {
+      _offline = true;
+      debugPrint('GazDirect: order refresh failed ($error)');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void _adoptActiveOrder() {
+    Order? next;
+    for (final order in _orders) {
+      if (order.status.isActive) {
+        next = order;
+        break;
+      }
+    }
+    if (next == null) {
+      _stopWatching();
+      _activeOrder = null;
+      return;
+    }
+    if (_activeOrder?.id == next.id) {
+      // Point the active order at the freshly fetched row.
+      _activeOrder = next;
+      return;
+    }
+    _activeOrder = next;
+    _startWatching(next);
+  }
+
+  void _startWatching(Order order) {
+    _orderSub?.cancel();
+    _orderSub = null;
+    try {
+      _orderSub = _feed
+          .watchOrder(order.id)
+          .where((event) => !_isStale(event))
+          .listen(
+            _applyStatusEvent,
+            onError: (Object error) =>
+                debugPrint('GazDirect: order stream error ($error)'),
+          );
+    } catch (error) {
+      debugPrint('GazDirect: order stream unavailable ($error)');
+    }
+    _watchRider(order.rider);
+  }
+
+  void _watchRider(Rider? rider) {
+    _riderSub?.cancel();
+    _riderSub = null;
+    if (rider == null) return;
+    try {
+      _riderSub = _feed.watchRider(rider.id).listen(
+        _applyRiderFix,
+        onError: (Object error) =>
+            debugPrint('GazDirect: rider stream error ($error)'),
+      );
+    } catch (error) {
+      debugPrint('GazDirect: rider stream unavailable ($error)');
+    }
+  }
+
+  /// Realtime can replay or reorder frames on a weak mobile link; drop a
+  /// status that is older than the one already on screen.
+  bool _isStale(OrderStatusEvent event) {
+    final current = orderById(event.orderId)?.status;
+    if (current == null || !current.isActive) return false;
+    if (event.status == OrderStatus.cancelled) return false;
+    return event.status.isActive && event.status.step < current.step;
+  }
+
+  void _stopWatching() {
+    _orderSub?.cancel();
+    _riderSub?.cancel();
+    _orderSub = null;
+    _riderSub = null;
+  }
+
+  void _applyStatusEvent(OrderStatusEvent event) {
+    final index = _orders.indexWhere((order) => order.id == event.orderId);
+    if (index < 0) return;
+    final current = _orders[index];
+    final updated = current.copyWith(
+      status: event.status,
+      rider: event.rider ?? current.rider,
+      paymentStatus: event.paymentStatus,
+    );
+    _orders = List.of(_orders)..[index] = updated;
+    debugPrint(
+      'GazDirect live: ${updated.code} -> ${updated.status.id}',
+    );
+
+    if (_activeOrder?.id == updated.id) {
+      _activeOrder = updated.status.isActive ? updated : null;
+      if (event.rider != null) _watchRider(event.rider);
+      if (updated.status.isClosed) _stopWatching();
+    }
+    notifyListeners();
+  }
+
+  void _applyRiderFix(RiderFix fix) {
+    var changed = false;
+    final next = <Order>[];
+    for (final order in _orders) {
+      final rider = order.rider;
+      if (rider != null && rider.id == fix.riderId) {
+        next.add(
+          order.copyWith(
+            rider: rider.copyWith(
+              latitude: fix.latitude,
+              longitude: fix.longitude,
+              isOnline: fix.isOnline,
+            ),
+          ),
+        );
+        changed = true;
+      } else {
+        next.add(order);
+      }
+    }
+    if (!changed) return;
+    _orders = next;
+    final activeId = _activeOrder?.id;
+    if (activeId != null) _activeOrder = orderById(activeId);
+    notifyListeners();
+  }
+
+  // --- Dispatch ------------------------------------------------------------
+
+  Future<bool> unlockDispatch(String pin) async {
+    _dispatchError = null;
+    try {
+      await _bounded(_dispatch.signIn(pin));
+      notifyListeners();
+      return true;
+    } catch (error) {
+      final message = error.toString().toLowerCase();
+      _dispatchError = _looksOffline(error)
+          ? 'offline'
+          : message.contains('locked')
+              ? 'locked'
+              : 'invalid';
+      debugPrint('GazDirect: dispatch unlock failed ($error)');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> lockDispatch() async {
+    await _dispatch.signOut();
+    _dispatchError = null;
+    notifyListeners();
+  }
+
+  /// Runs a read/ops call under [networkTimeout] so a dead mobile link
+  /// surfaces as an error instead of a spinner.
+  Future<T> _bounded<T>(Future<T> operation) =>
+      operation.timeout(networkTimeout);
+
+  /// Timeouts and socket failures get their own message instead of "wrong PIN".
+  static bool _looksOffline(Object error) =>
+      error is TimeoutException ||
+      error.toString().toLowerCase().contains('socket');
+
+  Future<List<Order>> dispatchActiveOrders() =>
+      _bounded(_dispatch.activeOrders());
+
+  Future<Rider> dispatchRider() => _bounded(_dispatch.rider());
+
+  Future<Order> dispatchAdvance(Order order) async {
+    final next = order.status.next;
+    if (next == null) {
+      throw StateError('Order ${order.code} is already closed');
+    }
+    return _bounded(_dispatch.updateStatus(order, next));
+  }
+
+  Future<Order> dispatchAssignRider(Order order, Rider rider) =>
+      _bounded(_dispatch.assignRider(order, rider));
+
+  Future<Rider> dispatchMoveRider(
+    Rider rider, {
+    required double latitude,
+    required double longitude,
+    bool? isOnline,
+  }) =>
+      _bounded(
+        _dispatch.updateRiderPosition(
+          rider,
+          latitude: latitude,
+          longitude: longitude,
+          isOnline: isOnline,
+        ),
+      );
+
+  @override
+  void dispose() {
+    _stopWatching();
+    _paymentSub?.cancel();
+    _payments.dispose();
+    _feed.dispose();
+    super.dispose();
+  }
+}
+
+class GazScope extends InheritedNotifier<AppState> {
+  const GazScope({super.key, required AppState state, required super.child})
+      : super(notifier: state);
+
+  static AppState of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<GazScope>();
+    assert(scope != null, 'GazScope was not found in the widget tree');
+    return scope!.notifier!;
+  }
+}

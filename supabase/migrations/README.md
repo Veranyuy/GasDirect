@@ -1,0 +1,74 @@
+# Supabase migrations
+
+`20261127000000_gazdirect_baseline.sql` is a full snapshot of the live project
+`yqbamwkshtofusdnsowy` (eu-central-1) taken on 2026-11-27. A fresh project
+should be bootstrapped with this one file; it creates the launch catalogue,
+order/payment guards, dispatch auth, RLS policies and the realtime fan-out.
+
+```sh
+supabase link --project-ref <new-project-ref>
+supabase db push
+```
+
+The two Edge Functions live in `../functions/`:
+
+```sh
+supabase functions deploy initiate-payment --no-verify-jwt
+supabase functions deploy payment-webhook --no-verify-jwt
+```
+
+`--no-verify-jwt` is required: the customer app calls `initiate-payment`
+anonymously and proves ownership with `x-guest-id`; `payment-webhook` verifies
+an HMAC signature instead of a Supabase JWT.
+
+## Remote migration history
+
+These versions are already applied in the live project. They are kept here for
+audit only — do not replay them on top of the baseline:
+
+| version | name |
+| --- | --- |
+| 20261002142502 | products_realtime |
+| 20261002154437 | wishlist |
+| 20261002163934 | wishlist_realtime |
+| 20261002175007 | order_ratings |
+| 20261123234131 | gazdirect_catalog_seed_and_rls |
+| 20261123235154 | delivery_zones_buea_limbe_only |
+| 20261123235203 | restore_buea_zones |
+| 20261124000146 | scope_guest_orders_by_guest_header |
+| 20261124001612 | phase2_zones_and_clean_orders |
+| 20261125221847 | phase3_realtime_tracking_and_dispatch |
+| 20261125223319 | phase3_dispatch_guard_checks_jwt_role |
+| 20261126041122 | phase4_mobile_money_payments |
+| 20261126044056 | phase4_payment_guard_cleanup |
+| 20261126200357 | shop_items_and_order_accessories |
+| 20261126204742 | accessory_stock_decrement |
+| 20261126204820 | accessory_quantity_no_silent_cap |
+| 20261126204924 | accessory_stock_single_authority |
+
+The first four (`products_realtime`, `wishlist`, `order_ratings`) belong to the
+earlier storefront this project inherited. They are not part of the GazDirect
+schema and were deliberately folded out of the baseline.
+
+## Deliberate differences from the live project
+
+1. **Schema usage**: `anon`/`authenticated` are granted `USAGE` on
+   `app_private` so RLS policies can resolve `app_private.is_dispatch()` on a
+   fresh project. No table grants are given, so the private tables remain
+   unreachable through the API.
+2. **Trigger-function grants**: execute is revoked from `public`, `anon` and
+   `authenticated` for the trigger helpers. The triggers still run because they
+   execute as the function owner.
+
+## Before launch
+
+The baseline seeds the documented dispatch PIN `2370`. Rotate it and re-deploy:
+
+```sql
+update app_private.dispatch_settings
+   set pin_hash = extensions.crypt('<new-pin>', extensions.gen_salt('bf')),
+       updated_at = now();
+```
+
+Mobile money secrets (`MTN_MOMO_*`, `ORANGE_MONEY_*`, `PAYMENT_WEBHOOK_SECRET`)
+belong in Supabase → Edge Functions → Secrets, never in this repository.

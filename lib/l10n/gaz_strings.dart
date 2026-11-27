@@ -1,0 +1,415 @@
+import '../models/location.dart';
+import '../models/order.dart';
+import '../models/payment_method.dart';
+import '../models/payment_status.dart';
+import '../models/shop_item.dart';
+
+enum AppLanguage {
+  en('en'),
+  fr('fr');
+
+  const AppLanguage(this.code);
+
+  final String code;
+
+  static AppLanguage fromCode(String? code) =>
+      code == AppLanguage.fr.code ? AppLanguage.fr : AppLanguage.en;
+}
+
+/// All customer-facing copy in English and French.
+///
+/// Screens read it through `GazScope.of(context).t` so switching language
+/// rebuilds the whole tree.
+class GazStrings {
+  const GazStrings(this.language);
+
+  final AppLanguage language;
+
+  bool get isFrench => language == AppLanguage.fr;
+
+  String _s(String en, String fr) => isFrench ? fr : en;
+
+  // Shared ----------------------------------------------------------------
+  String get brand => 'GazDirect';
+  String get back => _s('Back', 'Retour');
+
+  // Home ------------------------------------------------------------------
+  String get runningLow => _s('Running low?', 'Bientôt à court ?');
+  String reorderLast(String size, String brand) => _s(
+        'Reorder your last $size $brand!',
+        'Renouvelez votre dernière bouteille $size $brand !',
+      );
+  String get quickReorder => _s('Quick Reorder', 'Commande rapide');
+  String get swapRefill => _s('Swap Refill', 'Échanger');
+  String get quickActions => _s('Quick Actions', 'Actions rapides');
+  String get currentLocation => _s('Current Location:', 'Position actuelle :');
+  String get landmarkHint => _s(
+        'Describe your gate or landmark…',
+        'Décrivez votre portail ou un repère…',
+      );
+  String get serviceCities => 'Buea · Limbe';
+
+  // Connectivity -----------------------------------------------------------
+  String get offlineBanner => _s(
+        'You’re offline — showing saved details. Reconnect to refresh.',
+        'Vous êtes hors ligne — détails enregistrés affichés. Reconnectez-vous pour actualiser.',
+      );
+  String get retry => _s('Try again', 'Réessayer');
+  String get loadingCatalogue =>
+      _s('Loading the gas catalogue…', 'Chargement du catalogue de gaz…');
+  String get catalogueUnavailableTitle =>
+      _s('Catalogue unavailable', 'Catalogue indisponible');
+  String get catalogueUnavailableBody => _s(
+        'We couldn’t load prices and cylinders. Check your connection and try again.',
+        'Impossible de charger les prix et les bouteilles. Vérifiez votre connexion et réessayez.',
+      );
+  String get dispatchLoadFailed => _s(
+        'Could not load orders — check your connection',
+        'Impossible de charger les commandes — vérifiez votre connexion',
+      );
+  String get dispatchOffline => _s(
+        'No connection — check your data and try again',
+        'Pas de connexion — vérifiez vos données et réessayez',
+      );
+
+  // Smart pin -------------------------------------------------------------
+  String get searchArea => _s('Search area', 'Rechercher une zone');
+  String get mapFilters => _s('Map filters', 'Filtres de la carte');
+  String get confirmLocation => _s('Confirm Location', 'Confirmer la position');
+  String deliveryLocation(String coordinates) => _s(
+        'Set delivery location: $coordinates',
+        'Position de livraison : $coordinates',
+      );
+  String get outsideCoverage => _s('Outside coverage', 'Hors zone desservie');
+  String get outsideCoverageBanner => _s(
+        'GazDirect currently delivers only in Buea & Limbe — expanding soon!',
+        'GazDirect livre actuellement uniquement à Buea et Limbe — d’autres zones arrivent bientôt !',
+      );
+  String get dragPinHint => _s(
+        'Drag the pin to your exact gate',
+        'Déplacez le repère jusqu’à votre portail',
+      );
+  String get usePresentLocation =>
+      _s('Use Present Location', 'Utiliser ma position');
+  String get locating => _s('Locating…', 'Localisation…');
+  String get locationSynced => _s(
+        'Pinned to your present location',
+        'Repère placé sur votre position actuelle',
+      );
+  String get locationOutOfArea => _s(
+        'Your position is outside Buea & Limbe — drop the pin in a covered area.',
+        'Votre position est hors de Buea et Limbe — placez le repère dans une zone desservie.',
+      );
+
+  /// One message per GPS failure; manual pin selection always stays available.
+  String locationFailure(LocationFailure reason) => switch (reason) {
+        LocationFailure.servicesDisabled => _s(
+            'Turn on location services to use your present location.',
+            'Activez la localisation pour utiliser votre position.',
+          ),
+        LocationFailure.permissionDenied => _s(
+            'Location permission is needed. Allow it, or place the pin manually.',
+            'L’autorisation de localisation est nécessaire. Autorisez-la ou placez le repère manuellement.',
+          ),
+        LocationFailure.permissionDeniedForever => _s(
+            'Location is blocked for GazDirect. Enable it in settings, or place the pin manually.',
+            'La localisation est bloquée pour GazDirect. Activez-la dans les réglages ou placez le repère manuellement.',
+          ),
+        LocationFailure.timeout => _s(
+            'Could not get a GPS fix in time. Place the pin manually.',
+            'Position GPS introuvable à temps. Placez le repère manuellement.',
+          ),
+        LocationFailure.unavailable => _s(
+            'Your location is unavailable right now. Place the pin manually.',
+            'Votre position est indisponible pour le moment. Placez le repère manuellement.',
+          ),
+      };
+
+  // Checkout --------------------------------------------------------------
+  String get orderReview => _s('Order Review', 'Récapitulatif');
+  String get item => _s('Item:', 'Article :');
+  String get deliveryFee => _s('Delivery Fee:', 'Frais de livraison :');
+  String get zone => _s('Zone', 'Zone');
+  String get total => _s('Total:', 'Total :');
+  String get paymentMethods => _s('Payment Methods', 'Moyens de paiement');
+  String get mobileMoneyComingSoon =>
+      _s('MTN MoMo & Orange Money', 'MTN MoMo et Orange Money');
+  String get mobileMoneyComingSoonBody => _s(
+        'Coming soon — pay cash on delivery for now.',
+        'Bientôt disponible — payez en espèces à la livraison pour le moment.',
+      );
+  String get selectPayment =>
+      _s('Select your payment', 'Choisissez votre moyen de paiement');
+  String get slideToOrder =>
+      _s('Slide to Order Gas', 'Glissez pour commander');
+  String get swapNoticeTitle =>
+      _s('1-to-1 Exchange', 'Échange 1 contre 1');
+  String swapNotice(String brand, String size) => _s(
+        'Rider swaps your empty $brand $size cylinder for a sealed full $brand $size cylinder.',
+        'Le livreur récupère votre bouteille $brand $size vide et vous remet une bouteille $brand $size pleine et scellée.',
+      );
+
+  String paymentLabel(PaymentMethod method) => switch (method) {
+        PaymentMethod.mtnMomo => 'MTN MoMo',
+        PaymentMethod.orangeMoney => 'Orange Money',
+        PaymentMethod.cashOnDelivery =>
+          _s('Cash on Delivery', 'Paiement à la livraison'),
+      };
+
+  // Payments --------------------------------------------------------------
+  String get paymentTitle => _s('Payment', 'Paiement');
+  String get paymentPhone => _s('Mobile Money Number', 'Numéro Mobile Money');
+  String get paymentPhoneHint => '6XX XX XX XX';
+  String get paymentPhoneHelper => _s(
+        'The number linked to your wallet',
+        'Le numéro lié à votre portefeuille',
+      );
+  String paymentPhoneInvalid(PaymentMethod method) =>
+      method == PaymentMethod.mtnMomo
+          ? _s(
+              'Enter a valid MTN MoMo number (67, 650–654, 680–684).',
+              'Saisissez un numéro MTN MoMo valide (67, 650–654, 680–684).',
+            )
+          : _s(
+              'Enter a valid Orange Money number (69, 655–659, 685–689).',
+              'Saisissez un numéro Orange Money valide (69, 655–659, 685–689).',
+            );
+  String get amountToPay => _s('Amount to pay', 'Montant à payer');
+  String get paymentRequestSent => _s('Request sent', 'Demande envoyée');
+  String get paymentStepProcessing => _s('Processing', 'En cours');
+  String get paymentStepPaid => paymentPaid;
+  String get paymentApproveHint => _s(
+        'Approve the prompt on your phone to finish.',
+        'Validez la demande sur votre téléphone pour terminer.',
+      );
+  String get paymentProcessing =>
+      _s('Processing payment…', 'Paiement en cours…');
+  String get paymentPending => _s('Payment pending', 'Paiement en attente');
+  String get paymentPaid => _s('Paid', 'Payé');
+  String get paymentFailed => _s('Payment failed', 'Paiement échoué');
+  String get paymentFailedShort => _s('Failed', 'Échoué');
+  String get payOnDelivery =>
+      _s('Pay on Delivery', 'Paiement à la livraison');
+  String get paymentConfirmedTitle =>
+      _s('Payment confirmed', 'Paiement confirmé');
+  String get paymentConfirmedBody => _s(
+        'Payment received — your rider is on the way.',
+        'Paiement reçu — votre livreur est en route.',
+      );
+  String get paymentFailedTitle => paymentFailed;
+  String get paymentFailedBody => _s(
+        'No money left your account. Try again or pay on delivery.',
+        'Aucun montant n’a été débité. Réessayez ou payez à la livraison.',
+      );
+  String get retryPayment => _s('Try again', 'Réessayer');
+  String get paymentCheckStatus =>
+      _s('Check status', 'Vérifier le statut');
+  String get continueToTracking =>
+      _s('Track my delivery', 'Suivre ma livraison');
+  String get paymentStartFailed => _s(
+        'The payment request could not be started — try again',
+        'La demande de paiement n’a pas pu démarrer — réessayez',
+      );
+  String get checkoutFailed => _s(
+        'Could not place the order — try again',
+        'Impossible de passer la commande — réessayez',
+      );
+  String get checkoutOutOfStock => _s(
+        'An extra just sold out — adjust your cart and try again',
+        'Un extra vient d’être épuisé — ajustez votre panier et réessayez',
+      );
+
+  /// Tag shown on the order list and Live Tracking.
+  String paymentBadge(PaymentStatus status, PaymentMethod method) {
+    if (method == PaymentMethod.cashOnDelivery &&
+        status != PaymentStatus.paid) {
+      return payOnDelivery;
+    }
+    return switch (status) {
+      PaymentStatus.pending => paymentPending,
+      PaymentStatus.processing => paymentStepProcessing,
+      PaymentStatus.paid => paymentPaid,
+      PaymentStatus.failed => paymentFailedShort,
+    };
+  }
+
+  // Tracking --------------------------------------------------------------
+  String get deliveryInProgress =>
+      _s('Delivery in Progress', 'Livraison en cours');
+  String get yourLocation => _s('Your Location', 'Votre position');
+  String get rider => _s('Rider:', 'Livreur :');
+  String get bike => _s('Bike:', 'Moto :');
+  String get callRider => _s('Call Rider', 'Appeler le livreur');
+  String get shareStatus => _s('Share Status', 'Partager le statut');
+  String get recenter => _s('Recenter', 'Recentrer');
+  String get shareTrackingLink =>
+      _s('Share tracking link', 'Partager le lien de suivi');
+  String get live => _s('LIVE', 'DIRECT');
+  String get liveUpdates =>
+      _s('Updates live', 'Mise à jour en direct');
+  String get orderProgress => _s('Order progress', 'Progression');
+  String get assigningRider =>
+      _s('Assigning nearest rider…', 'Attribution du livreur…');
+  String get riderAtGate =>
+      _s('Rider is at your gate', 'Le livreur est à votre portail');
+  String get deliveredEnjoy =>
+      _s('Delivered — enjoy your gas!', 'Livrée — profitez de votre gaz !');
+  int etaMinutes(OrderStatus status) => switch (status) {
+        OrderStatus.pending => 20,
+        OrderStatus.confirmed => 18,
+        OrderStatus.pickedUp => 14,
+        OrderStatus.enRoute => 8,
+        OrderStatus.arrived => 1,
+        OrderStatus.delivered || OrderStatus.cancelled => 0,
+      };
+  String etaBadge(OrderStatus status) => status == OrderStatus.arrived
+      ? _s('Now', 'Maintenant')
+      : '${etaMinutes(status)} min';
+  String etaForStatus(OrderStatus status) => switch (status) {
+        OrderStatus.delivered => deliveredEnjoy,
+        OrderStatus.arrived => riderAtGate,
+        OrderStatus.cancelled => statusLabel(OrderStatus.cancelled),
+        _ => _s(
+            'Estimated arrival: ${etaMinutes(status)} min',
+            'Arrivée estimée : ${etaMinutes(status)} min',
+          ),
+      };
+  String stepLabel(OrderStatus status) => switch (status) {
+        OrderStatus.pending || OrderStatus.confirmed =>
+          _s('Confirmed', 'Confirmée'),
+        OrderStatus.pickedUp => _s('Picked up', 'Récupérée'),
+        OrderStatus.enRoute => _s('En route', 'En route'),
+        OrderStatus.arrived => _s('Arrived', 'Arrivé'),
+        OrderStatus.delivered => _s('Delivered', 'Livrée'),
+        OrderStatus.cancelled => _s('Cancelled', 'Annulée'),
+      };
+  String riderAway(String name) =>
+      _s('$name is on the way', '$name est en route');
+  String get recentred => _s('Recentred on Buea', 'Recentré sur Buea');
+  String get trackingLinkCopied =>
+      _s('Tracking link copied', 'Lien de suivi copié');
+  String calling(String name) => _s('Calling $name…', 'Appel de $name…');
+  String get statusShared => _s('Status shared', 'Statut partagé');
+  String get trackingRefresh => _s('Refresh status', 'Actualiser le statut');
+  String get statusRefreshed =>
+      _s('Status refreshed', 'Statut actualisé');
+  String get statusRefreshFailed => _s(
+        'Could not refresh — check your connection',
+        'Actualisation impossible — vérifiez votre connexion',
+      );
+
+  String statusLabel(OrderStatus status) => switch (status) {
+        OrderStatus.pending => _s('Pending', 'En attente'),
+        OrderStatus.confirmed => _s('Confirmed', 'Confirmée'),
+        OrderStatus.pickedUp =>
+          _s('Rider Picked Up!', 'Bouteille récupérée !'),
+        OrderStatus.enRoute => _s('En route', 'En route'),
+        OrderStatus.arrived => _s('Arrived at your gate', 'Arrivé à votre portail'),
+        OrderStatus.delivered => _s('Delivered', 'Livrée'),
+        OrderStatus.cancelled => _s('Cancelled', 'Annulée'),
+      };
+
+  // Shop / accessories ----------------------------------------------------
+  String get shopTitle => _s('Shop & Extras', 'Boutique & extras');
+  String get shopSubtitle => _s(
+        'Gas parts and household items, delivered with your refill.',
+        'Pièces détachées et articles maison, livrés avec votre recharge.',
+      );
+  String get shopSeeAll => _s('See all', 'Tout voir');
+  String get shopAdd => _s('Add', 'Ajouter');
+  String get shopAddOne => _s('Add one', 'Ajouter un');
+  String get shopRemoveOne => _s('Remove one', 'Retirer un');
+  String shopInStock(int qty) => _s('$qty in stock', '$qty en stock');
+  String get shopOutOfStock => _s('Out of stock', 'Rupture de stock');
+  String get shopCartEmpty =>
+      _s('No extras added yet', 'Aucun extra ajouté');
+  String get shopAddToGas =>
+      _s('Add to my gas order', 'Ajouter à ma commande de gaz');
+  String get shopOrderOnly =>
+      _s('Order extras only', 'Commander les extras seuls');
+  String shopCategory(String category) => switch (category) {
+        'kitchen' => _s('Kitchen', 'Cuisine'),
+        'household' => _s('Household', 'Maison'),
+        _ => _s('Gas parts', 'Pièces gaz'),
+      };
+  String shopItemName(ShopItem item) => isFrench ? item.nameFr : item.nameEn;
+  String accessoryName(AccessoryLine line) =>
+      isFrench ? line.nameFr : line.nameEn;
+  String accessorySummary(List<AccessoryLine> lines) => lines
+      .map((line) => '${accessoryName(line)} ×${line.quantity}')
+      .join(', ');
+  String get extrasLabel => _s('Extras', 'Extras');
+  String get extrasOnly => _s('Extras only', 'Extras uniquement');
+  String get subtotalLine => _s('Subtotal:', 'Sous-total :');
+  String get accessoriesOnlyTitle => _s('Extras only', 'Extras uniquement');
+  String get accessoriesOnlyNotice => _s(
+        'No cylinder this time — the rider brings only your extras.',
+        'Pas de bouteille cette fois — le livreur apporte uniquement vos extras.',
+      );
+  String get slideToOrderExtras =>
+      _s('Slide to Order Extras', 'Glissez pour commander les extras');
+
+  // Orders ----------------------------------------------------------------
+  String get myOrders => _s('My Orders', 'Mes commandes');
+  String get noOrders => _s(
+        'No orders yet — your first refill is one tap away.',
+        'Aucune commande — votre premier remplissage est à un clic.',
+      );
+  String get trackOrder => _s('Track order', 'Suivre la commande');
+
+  // Dispatch (ops / rider) ------------------------------------------------
+  String get dispatchTitle => _s('Rider Dispatch', 'Répartition livreurs');
+  String get dispatchAccess => _s('Dispatch access', 'Accès répartition');
+  String get dispatchPinPrompt => _s(
+        'Enter the 4-digit dispatch PIN',
+        'Saisissez le code de répartition à 4 chiffres',
+      );
+  String get dispatchPinHint => _s('4-digit PIN', 'Code à 4 chiffres');
+  String get dispatchUnlock => _s('Unlock', 'Déverrouiller');
+  String get dispatchCancel => _s('Cancel', 'Annuler');
+  String get dispatchPinError =>
+      _s('Wrong PIN — try again', 'Code incorrect — réessayez');
+  String get dispatchPinLocked => _s(
+        'Too many attempts — wait a few minutes',
+        'Trop de tentatives — patientez quelques minutes',
+      );
+  String get dispatchNoOrders => _s(
+        'No active orders right now.',
+        'Aucune commande active pour le moment.',
+      );
+  String get dispatchRefresh => _s('Refresh', 'Actualiser');
+  String get dispatchIncoming => _s('Incoming orders', 'Commandes entrantes');
+  String dispatchAdvanceTo(String status) =>
+      _s('Advance to $status', 'Passer à $status');
+  String get dispatchAssignRider => _s('Assign rider', 'Assigner le livreur');
+  String get dispatchSimulateGps => _s('Simulate GPS', 'Simuler le GPS');
+  String get dispatchRiderPing =>
+      _s('Rider position synced', 'Position du livreur synchronisée');
+  String get dispatchRiderOnline => _s('Rider online', 'Livreur en ligne');
+  String get dispatchRiderOffline => _s('Rider offline', 'Livreur hors ligne');
+  String get dispatchRider => _s('Rider on shift', 'Livreur de service');
+  String get dispatchUpdated => _s('Order updated', 'Commande mise à jour');
+  String get dispatchUpdateFailed =>
+      _s('Update failed — try again', 'Mise à jour impossible — réessayez');
+  String get dispatchSessionExpired => _s(
+        'Dispatch session expired — unlock again',
+        'Session expirée — reconnectez-vous',
+      );
+  String get dispatchLock => _s('Lock console', 'Verrouiller');
+  String get dispatchDropOff => _s('Drop-off', 'Livraison à');
+  String get dispatchLive => _s('Ops live', 'Ops en direct');
+  String get dispatchNoRider =>
+      _s('No rider assigned yet', 'Aucun livreur assigné');
+
+  // Navigation / profile --------------------------------------------------
+  String get navHome => _s('Home', 'Accueil');
+  String get navOrders => _s('Orders', 'Commandes');
+  String get navProfile => _s('Profile', 'Profil');
+  String get profileTitle => _s('Profile', 'Profil');
+  String get defaultPin =>
+      _s('Default delivery pin', 'Point de livraison par défaut');
+  String get lifetimeRefills =>
+      _s('Lifetime refills', 'Recharges au total');
+  String cylinders(int count) =>
+      _s('$count cylinders', '$count bouteilles');
+}

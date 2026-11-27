@@ -1,0 +1,235 @@
+import 'dart:convert';
+
+/// Row shape for the `shop_items` catalogue: gas parts and household extras
+/// sold alongside a refill or on their own.
+class ShopItem {
+  const ShopItem({
+    required this.id,
+    required this.nameEn,
+    required this.nameFr,
+    required this.category,
+    required this.priceFcfa,
+    required this.stockQty,
+    required this.isAvailable,
+    required this.sortOrder,
+  });
+
+  final String id;
+  final String nameEn;
+  final String nameFr;
+
+  /// `accessories`, `kitchen` or `household`.
+  final String category;
+  final int priceFcfa;
+  final int stockQty;
+  final bool isAvailable;
+  final int sortOrder;
+
+  bool get inStock => isAvailable && stockQty > 0;
+
+  factory ShopItem.fromJson(Map<String, dynamic> json) => ShopItem(
+        id: json['id'] as String,
+        nameEn: json['name_en'] as String? ?? '',
+        nameFr: json['name_fr'] as String? ?? '',
+        category: json['category'] as String? ?? 'accessories',
+        priceFcfa: (json['price_fcfa'] as num?)?.toInt() ?? 0,
+        stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
+        isAvailable: json['is_available'] as bool? ?? false,
+        sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// One server-priced accessory line stored on `orders.accessory_items`.
+class AccessoryLine {
+  const AccessoryLine({
+    required this.itemId,
+    required this.nameEn,
+    required this.nameFr,
+    required this.category,
+    required this.unitPriceFcfa,
+    required this.quantity,
+  });
+
+  final String itemId;
+  final String nameEn;
+  final String nameFr;
+  final String category;
+  final int unitPriceFcfa;
+  final int quantity;
+
+  int get totalFcfa => unitPriceFcfa * quantity;
+
+  factory AccessoryLine.fromShopItem(ShopItem item, int quantity) =>
+      AccessoryLine(
+        itemId: item.id,
+        nameEn: item.nameEn,
+        nameFr: item.nameFr,
+        category: item.category,
+        unitPriceFcfa: item.priceFcfa,
+        quantity: quantity,
+      );
+
+  factory AccessoryLine.fromJson(Map<String, dynamic> json) => AccessoryLine(
+        itemId: json['item_id'] as String? ?? '',
+        nameEn: json['name_en'] as String? ?? '',
+        nameFr: json['name_fr'] as String? ?? '',
+        category: json['category'] as String? ?? 'accessories',
+        unitPriceFcfa: (json['unit_price_fcfa'] as num?)?.toInt() ?? 0,
+        quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+      );
+
+  /// Request shape sent on insert; the server prices the line.
+  Map<String, dynamic> toJson() => {
+        'item_id': itemId,
+        'quantity': quantity,
+      };
+
+  /// Full stored snapshot, as `orders.accessory_items` keeps it.
+  Map<String, dynamic> toSnapshot() => {
+        'item_id': itemId,
+        'name_en': nameEn,
+        'name_fr': nameFr,
+        'category': category,
+        'unit_price_fcfa': unitPriceFcfa,
+        'quantity': quantity,
+        'total_fcfa': totalFcfa,
+      };
+}
+
+/// Reads the `orders.accessory_items` jsonb column (or a draft's list).
+List<AccessoryLine> accessoryLinesFromJson(Object? value) {
+  final decoded = switch (value) {
+    null => null,
+    String text => _decode(text),
+    _ => value,
+  };
+  if (decoded is! List) return const [];
+  return [
+    for (final line in decoded)
+      if (line is Map)
+        AccessoryLine.fromJson(Map<String, dynamic>.from(line)),
+  ];
+}
+
+Object? _decode(String text) {
+  if (text.trim().isEmpty) return null;
+  try {
+    return jsonDecode(text);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Offline/demo catalogue mirroring the seeded Supabase rows.
+const List<ShopItem> demoShopItems = [
+  ShopItem(
+    id: 'shop-hose-pipe',
+    nameEn: 'Reinforced Gas Hose Pipe',
+    nameFr: 'Tuyau de gaz renforcé',
+    category: 'accessories',
+    priceFcfa: 1500,
+    stockQty: 40,
+    isAvailable: true,
+    sortOrder: 10,
+  ),
+  ShopItem(
+    id: 'shop-regulator',
+    nameEn: 'Regulator / Valve Head',
+    nameFr: 'Détendeur / tête de valve',
+    category: 'accessories',
+    priceFcfa: 2500,
+    stockQty: 25,
+    isAvailable: true,
+    sortOrder: 20,
+  ),
+  ShopItem(
+    id: 'shop-hose-clamps',
+    nameEn: 'Hose Clamp Set',
+    nameFr: 'Jeu de colliers de serrage',
+    category: 'accessories',
+    priceFcfa: 500,
+    stockQty: 60,
+    isAvailable: true,
+    sortOrder: 30,
+  ),
+  ShopItem(
+    id: 'shop-lighter',
+    nameEn: 'Lighter / Igniter',
+    nameFr: 'Allume-gaz',
+    category: 'accessories',
+    priceFcfa: 300,
+    stockQty: 80,
+    isAvailable: true,
+    sortOrder: 40,
+  ),
+  ShopItem(
+    id: 'shop-leak-spray',
+    nameEn: 'Gas Leak Test Spray',
+    nameFr: 'Spray détecteur de fuite',
+    category: 'accessories',
+    priceFcfa: 1200,
+    stockQty: 30,
+    isAvailable: true,
+    sortOrder: 50,
+  ),
+  ShopItem(
+    id: 'shop-burner-head',
+    nameEn: 'Gas Stove Burner Head',
+    nameFr: 'Brûleur de réchaud',
+    category: 'kitchen',
+    priceFcfa: 3000,
+    stockQty: 18,
+    isAvailable: true,
+    sortOrder: 60,
+  ),
+  ShopItem(
+    id: 'shop-frying-pan',
+    nameEn: 'Non-stick Frying Pan',
+    nameFr: 'Poêle antiadhésive',
+    category: 'kitchen',
+    priceFcfa: 4500,
+    stockQty: 15,
+    isAvailable: true,
+    sortOrder: 70,
+  ),
+  ShopItem(
+    id: 'shop-kettle',
+    nameEn: 'Electric Kettle 1.7 L',
+    nameFr: 'Bouilloire électrique 1,7 L',
+    category: 'kitchen',
+    priceFcfa: 7000,
+    stockQty: 12,
+    isAvailable: true,
+    sortOrder: 80,
+  ),
+  ShopItem(
+    id: 'shop-led-bulb',
+    nameEn: 'LED Bulb 9 W',
+    nameFr: 'Ampoule LED 9 W',
+    category: 'household',
+    priceFcfa: 1000,
+    stockQty: 50,
+    isAvailable: true,
+    sortOrder: 90,
+  ),
+  ShopItem(
+    id: 'shop-extension-cord',
+    nameEn: 'Extension Cord 3 m',
+    nameFr: 'Rallonge 3 m',
+    category: 'household',
+    priceFcfa: 2000,
+    stockQty: 35,
+    isAvailable: true,
+    sortOrder: 100,
+  ),
+  ShopItem(
+    id: 'shop-laundry-basket',
+    nameEn: 'Laundry Basket',
+    nameFr: 'Panier à linge',
+    category: 'household',
+    priceFcfa: 2500,
+    stockQty: 20,
+    isAvailable: true,
+    sortOrder: 110,
+  ),
+];
