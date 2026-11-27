@@ -146,10 +146,10 @@ class SupabaseAdminGateway implements AdminGateway {
   Future<AdminIdentity?> restore() async {
     if (_client.auth.currentUser == null) return null;
     try {
-      final identity = await _identityFor();
-      // A revoked admin keeps a valid JWT until it expires; sign out at once.
-      if (identity == null) await _client.auth.signOut();
-      return identity;
+      // Read-only on purpose: every customer account also holds a Supabase
+      // session, so a null answer here must not sign them out. A revoked
+      // admin still loses every panel row to RLS.
+      return await _identityFor();
     } catch (error) {
       debugPrint('GazDirect: admin session check failed ($error)');
       return null;

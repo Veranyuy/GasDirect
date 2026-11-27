@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/guest_session.dart';
 import 'config/supabase_config.dart';
 import 'data/admin_service.dart';
+import 'data/auth_service.dart';
 import 'data/dispatch_service.dart';
 import 'data/gas_repository.dart';
 import 'data/order_feed.dart';
@@ -45,6 +46,7 @@ Future<void> main() async {
   AdminGateway admin = kDebugMode
       ? MockAdminGateway()
       : const UnavailableAdminGateway();
+  AuthGateway auth = const OfflineAuthGateway();
   try {
     final guestId = await GuestSession.loadOrCreateId();
     await Supabase.initialize(
@@ -57,6 +59,7 @@ Future<void> main() async {
     dispatch = SupabaseDispatchGateway();
     payments = SupabasePaymentGateway(guestId: guestId);
     admin = SupabaseAdminGateway();
+    auth = SupabaseAuthGateway();
   } catch (error) {
     debugPrint('GazDirect: Supabase unavailable ($error)');
   }
@@ -69,6 +72,7 @@ Future<void> main() async {
       dispatch: dispatch,
       payments: payments,
       admin: admin,
+      auth: auth,
       language: language,
     ),
   );
@@ -82,6 +86,7 @@ class GazDirectApp extends StatefulWidget {
     this.dispatch,
     this.payments,
     this.admin,
+    this.auth,
     this.language = AppLanguage.en,
   });
 
@@ -90,6 +95,7 @@ class GazDirectApp extends StatefulWidget {
   final DispatchGateway? dispatch;
   final PaymentGateway? payments;
   final AdminGateway? admin;
+  final AuthGateway? auth;
   final AppLanguage language;
 
   @override
@@ -103,6 +109,7 @@ class _GazDirectAppState extends State<GazDirectApp> {
     dispatch: widget.dispatch,
     payments: widget.payments,
     admin: widget.admin,
+    auth: widget.auth,
     language: widget.language,
   );
 

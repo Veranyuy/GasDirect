@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../data/onboarding_store.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import 'auth_screen.dart';
 import 'main_shell.dart';
+import 'onboarding_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -20,7 +23,7 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(const Duration(milliseconds: 1900), _openHome);
+    _timer = Timer(const Duration(milliseconds: 1900), _openNext);
   }
 
   @override
@@ -29,15 +32,24 @@ class _SplashScreenState extends State<SplashScreen> {
     super.dispose();
   }
 
-  void _openHome() {
+  /// First launch opens the carousel, a seen-but-undecided install opens the
+  /// account screen, and everyone else goes straight home.
+  Future<void> _openNext() async {
     if (_navigated || !mounted) return;
     _navigated = true;
     _timer?.cancel();
     GazScope.of(context).load();
+    final route = await resolveLaunchRoute();
+    if (!mounted) return;
+    final next = switch (route) {
+      LaunchRoute.onboarding => const OnboardingScreen(),
+      LaunchRoute.auth => const AuthScreen(),
+      LaunchRoute.home => const MainShell(),
+    };
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 350),
-        pageBuilder: (_, _, _) => const MainShell(),
+        pageBuilder: (_, _, _) => next,
         transitionsBuilder: (_, animation, _, child) =>
             FadeTransition(opacity: animation, child: child),
       ),
@@ -50,7 +62,7 @@ class _SplashScreenState extends State<SplashScreen> {
       backgroundColor: AppColors.flame,
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _openHome,
+        onTap: _openNext,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -3,12 +3,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../data/background_removal_service.dart';
+import '../l10n/auth_strings.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/payment_phone.dart';
 import '../widgets/profile_photo_sheet.dart';
 import 'admin_sign_in_screen.dart';
+import 'auth_screen.dart';
 import 'usage_survey_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -142,6 +144,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             : '+237 ${PaymentPhone.pretty(phone)}',
                         style: AppText.label,
                       ),
+                      if (state.isSignedIn) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          AuthStrings(state.language)
+                              .signedInAs(state.accountEmail!),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.label.copyWith(fontSize: 10.5),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -373,8 +385,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
           ],
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: OutlinedButton.icon(
+              key: const ValueKey('profile-sign-out'),
+              onPressed: _signOut,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.ink,
+                backgroundColor: AppColors.white,
+                side: const BorderSide(color: AppColors.line),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(Icons.logout_rounded, size: 18),
+              label: Text(
+                AuthStrings(state.language).signOut,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  /// Clears the session and returns to the sign-up / log-in door.
+  Future<void> _signOut() async {
+    final state = GazScope.of(context);
+    await state.signOut();
+    if (!mounted) return;
+    await Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const AuthScreen()),
+      (route) => false,
     );
   }
 

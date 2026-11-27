@@ -6,10 +6,12 @@ import 'package:flutter/widgets.dart';
 import '../config/launch_flags.dart';
 
 import '../data/admin_service.dart';
+import '../data/auth_service.dart';
 import '../data/customer_profile.dart';
 import '../data/dispatch_service.dart';
 import '../data/gas_repository.dart';
 import '../data/offline_cache.dart';
+import '../data/onboarding_store.dart';
 import '../data/order_feed.dart';
 import '../data/payment_prefs.dart';
 import '../data/payment_service.dart';
@@ -40,6 +42,7 @@ class AppState extends ChangeNotifier {
     DispatchGateway? dispatch,
     PaymentGateway? payments,
     AdminGateway? admin,
+    AuthGateway? auth,
     bool? mobileMoneyEnabled,
     bool? demoMode,
     DateTime Function()? clock,
@@ -68,7 +71,8 @@ class AppState extends ChangeNotifier {
         _admin = admin ??
             ((demoMode ?? kDebugMode)
                 ? MockAdminGateway()
-                : const UnavailableAdminGateway()) {
+                : const UnavailableAdminGateway()),
+        _authGateway = auth ?? const OfflineAuthGateway() {
     if (_demoMode) _seedDemoData();
     _paymentSub = _payments.settlements.listen(_applyPaymentResult);
   }
@@ -78,6 +82,7 @@ class AppState extends ChangeNotifier {
   final DispatchGateway _dispatch;
   final PaymentGateway _payments;
   final AdminGateway _admin;
+  final AuthGateway _authGateway;
 
   /// Ceiling for reads and unlocks; a dead mobile link must resolve into an
   /// error state instead of hanging a spinner.
@@ -245,6 +250,90 @@ class AppState extends ChangeNotifier {
       debugPrint('GazDirect: admin sign-out failed ($error)');
     }
   }
+  // --- Customer session ---------------------------------------------------
+
+  /// `guest` or `account`; null until the customer picks a door.
+  String? _sessionMode;
+  String? _accountEmail;
+
+  String? get sessionMode => _sessionMode;
+  String? get accountEmail => _accountEmail;
+  bool get isSignedIn => _accountEmail != null;
+
+  /// Reads the remembered door so a restart lands on the right screen.
+  Future<void> restoreSession() async {
+    _sessionMode = await SessionStore.mode();
+    _accountEmail = await SessionStore.email();
+  }
+
+  /// Customer sign-up. Name and phone are also kept on this device, so the
+  /// profile and checkout arrive already filled in.
+  Future<AuthAccount> signUpAccount({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+  }) async {
+    final account = await _authGateway.signUp(
+      name: name,
+      phone: phone,
+      email: email,
+      password: password,
+    );
+    await updateCustomerName(name);
+    await updateCustomerPhone(phone);
+    await _rememberAccount(account);
+    return account;
+  }
+
+  /// Customer log-in. An active admin email also unlocks the Admin Panel, so
+  /// the panel entry appears without a second sign-in.
+  Future<AuthAccount> signInAccount({
+    required String email,
+    required String password,
+  }) async {
+    final account = await _authGateway.signIn(
+      email: email,
+      password: password,
+    );
+    await _rememberAccount(account);
+    return account;
+  }
+
+  /// Guests keep ordering on the persistent `x-guest-id`; this only remembers
+  /// that they chose the guest door.
+  Future<void> continueAsGuest() async {
+    _accountEmail = null;
+    _sessionMode = SessionStore.guest;
+    notifyListeners();
+    await SessionStore.save(mode: SessionStore.guest);
+  }
+
+  Future<void> _rememberAccount(AuthAccount account) async {
+    // An unconfirmed sign-up has no session yet, so nothing is remembered.
+    if (account.emailConfirmationPending) return;
+    _accountEmail = account.email;
+    _sessionMode = SessionStore.account;
+    notifyListeners();
+    await SessionStore.save(mode: SessionStore.account, email: account.email);
+    // Promote the session to admin state when `admin_users` says so.
+    await refreshAdminSession();
+  }
+
+  /// Clears the Supabase session, the admin identity and the remembered door.
+  Future<void> signOut() async {
+    try {
+      await _authGateway.signOut();
+    } catch (error) {
+      debugPrint('GazDirect: sign-out failed ($error)');
+    }
+    _accountEmail = null;
+    _sessionMode = null;
+    _adminIdentity = null;
+    notifyListeners();
+    await SessionStore.clear();
+  }
+
   bool get dispatchUnlocked => _dispatch.isSignedIn;
 
   /// Localised copy; screens rebuild because [AppState] is a [ChangeNotifier].
@@ -308,6 +397,7 @@ class AppState extends ChangeNotifier {
   /// Called once by the splash screen; keeps saved data and flags offline
   /// when the link is down.
   Future<void> load() async {
+    await restoreSession();
     _paymentPhone = await PaymentPrefs.load();
     _usageSurvey = await UsageSurveyStore.load();
     _usageSurveySkipped = await UsageSurveyStore.loadSkipped();
