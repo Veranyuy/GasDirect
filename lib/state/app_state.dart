@@ -17,7 +17,6 @@ import '../data/payment_prefs.dart';
 import '../data/payment_service.dart';
 import '../data/usage_survey_store.dart';
 import '../l10n/gaz_strings.dart';
-import '../l10n/language_store.dart';
 import '../models/admin_user.dart';
 import '../models/delivery_zone.dart';
 import '../models/gas_product.dart';
@@ -339,10 +338,11 @@ class AppState extends ChangeNotifier {
   /// Localised copy; screens rebuild because [AppState] is a [ChangeNotifier].
   GazStrings get t => GazStrings(language);
 
+  /// English is the launch language; the EN | FR pill switches the running
+  /// session only, so it is deliberately not persisted.
   void setLanguage(AppLanguage next) {
     if (language == next) return;
     language = next;
-    LanguageStore.save(next);
     notifyListeners();
   }
 

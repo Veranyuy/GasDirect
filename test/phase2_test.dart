@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gazdirect/l10n/gaz_strings.dart';
-import 'package:gazdirect/l10n/language_store.dart';
 import 'package:gazdirect/screens/checkout_screen.dart';
 import 'package:gazdirect/screens/home_screen.dart';
 import 'package:gazdirect/screens/smart_pin_screen.dart';
 import 'package:gazdirect/state/app_state.dart';
 import 'package:gazdirect/theme/app_theme.dart';
 import 'package:gazdirect/widgets/map_backdrop.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> _pump(WidgetTester tester, AppState state, Widget screen) async {
   await tester.pumpWidget(
@@ -113,9 +111,7 @@ void main() {
     );
   });
 
-  testWidgets('EN | FR pill switches home copy and persists the choice',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({});
+  testWidgets('EN | FR pill switches home copy', (tester) async {
     final state = AppState();
     await _pump(tester, state, const Scaffold(body: HomeScreen()));
 
@@ -126,13 +122,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Actions rapides'), findsOneWidget);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(LanguageStore.storageKey), 'fr');
 
     await tester.tap(find.text('EN'));
     await tester.pumpAndSettle();
 
     expect(find.text('Running low?'), findsNothing);
-    expect(prefs.getString(LanguageStore.storageKey), 'en');
   });
 }

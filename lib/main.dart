@@ -15,7 +15,6 @@ import 'data/order_feed.dart';
 import 'data/payment_service.dart';
 import 'data/supabase_gas_repository.dart';
 import 'l10n/gaz_strings.dart';
-import 'l10n/language_store.dart';
 import 'screens/admin_sign_in_screen.dart';
 import 'screens/splash_screen.dart';
 import 'state/app_state.dart';
@@ -64,7 +63,6 @@ Future<void> main() async {
     debugPrint('GazDirect: Supabase unavailable ($error)');
   }
 
-  final language = await LanguageStore.load();
   runApp(
     GazDirectApp(
       repository: repository,
@@ -73,7 +71,6 @@ Future<void> main() async {
       payments: payments,
       admin: admin,
       auth: auth,
-      language: language,
     ),
   );
 }
