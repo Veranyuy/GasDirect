@@ -1,13 +1,21 @@
 # Supabase migrations
 
-`20261127000000_gazdirect_baseline.sql` is a full snapshot of the live project
-`yqbamwkshtofusdnsowy` (eu-central-1) taken on 2026-11-27. A fresh project
-should be bootstrapped with this file followed by the hardening migrations
-below; together they create the launch catalogue, order/payment guards,
-dispatch auth, RLS policies, realtime fan-out and the guest recovery RPCs.
+`baseline/20261127000000_gazdirect_baseline.sql` is a full snapshot of the live
+project `yqbamwkshtofusdnsowy` (eu-central-1) taken on 2026-11-27. A fresh
+project should be bootstrapped with this file followed by the hardening
+migrations below; together they create the launch catalogue, order/payment
+guards, dispatch auth, RLS policies, realtime fan-out and the guest recovery
+RPCs.
+
+The snapshot sits in `supabase/baseline/` rather than in this directory because
+the live project never recorded it as a migration — it was captured from the
+running schema. Keeping it outside `migrations/` is what lets `supabase db push`
+see every file here as already applied and report nothing pending. Restore the
+snapshot by hand only when bootstrapping a fresh project:
 
 ```sh
 supabase link --project-ref <new-project-ref>
+psql "$SUPABASE_DB_URL" -f supabase/baseline/20261127000000_gazdirect_baseline.sql
 supabase db push
 ```
 
@@ -24,6 +32,11 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261127063459 | `lookup_guest_order` skips the rebind when the order already belongs to the install |
 | 20261127071355 | `orders_guard_insert` rejects cash orders with an empty contact number; wallet orders keep their number in the payment flow |
 | 20261127072817 | cash contact numbers must be a usable 9-digit Cameroon mobile (+237 / 00237 accepted), mirroring the client's `PaymentPhone.isCameroonNumber` |
+
+The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
+`bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the
+versions the live project recorded for them, listed in the remote history
+below.
 
 Run the transactional checks after a fresh deploy:
 
@@ -68,11 +81,26 @@ audit only — do not replay them on top of the baseline:
 | 20261126204742 | accessory_stock_decrement |
 | 20261126204820 | accessory_quantity_no_silent_cap |
 | 20261126204924 | accessory_stock_single_authority |
-| 20261127140000 | shop_catalog_images |
+| 20261127102202 | brands_tradex_total_bocom |
+| 20261127103756 | bocom_refill_price |
+| 20261127112306 | admin_panel_roles |
+| 20261127120429 | shop_catalog_images |
 
 The first four (`products_realtime`, `wishlist`, `order_ratings`) belong to the
 earlier storefront this project inherited. They are not part of the GazDirect
 schema and were deliberately folded out of the baseline.
+
+The migration filenames in this directory use the versions above verbatim, so
+`supabase db push` against `yqbamwkshtofusdnsowy` finds nothing to apply. Four of
+them were first written under hand-picked timestamps and have been re-stamped to
+the versions the live project actually recorded, without changing their SQL:
+
+| file | was |
+| --- | --- |
+| 20261127102202_brands_tradex_total_bocom | 20261127121500 |
+| 20261127103756_bocom_refill_price | 20261127150000 |
+| 20261127112306_admin_panel_roles | 20261127110000 |
+| 20261127120429_shop_catalog_images | 20261127140000 |
 
 ## Deliberate differences from the live project
 

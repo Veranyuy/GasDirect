@@ -1,7 +1,9 @@
 # GazDirect backend
 
-- `migrations/` — reproducible schema, guards, RLS and launch seed. Start with
-  the baseline; see `migrations/README.md` for the remote history.
+- `migrations/` — reproducible schema, guards, RLS and launch seed, stamped with
+  the versions the live project recorded so `db push` is a no-op there.
+  `baseline/` holds the full snapshot to restore first on a fresh project; see
+  `migrations/README.md` for the remote history.
 - `functions/` — `initiate-payment` (sandbox by default, live when provider
   secrets exist), `payment-webhook` (HMAC-verified provider callback) and
   `remove-background` (ApyHub cutouts; needs the `APY_TOKEN` secret).
