@@ -8,6 +8,7 @@ import '../utils/format.dart';
 import '../widgets/cylinder_art.dart';
 import '../widgets/estimate_disclaimer.dart';
 import '../widgets/gas_depletion_card.dart';
+import '../widgets/language_toggle.dart';
 import '../widgets/map_backdrop.dart';
 import '../widgets/shop_item_image.dart';
 import 'checkout_screen.dart';
@@ -383,68 +384,8 @@ class _HomeHeader extends StatelessWidget {
               color: AppColors.ink,
             ),
           ),
-        _LanguageToggle(language: language, onChanged: onLanguageChanged),
+        LanguageToggle(language: language, onChanged: onLanguageChanged),
       ],
-    );
-  }
-}
-
-/// Subtle EN | FR segmented pill.
-class _LanguageToggle extends StatelessWidget {
-  const _LanguageToggle({required this.language, required this.onChanged});
-
-  final AppLanguage language;
-  final ValueChanged<AppLanguage> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.line),
-        boxShadow: softShadow,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final option in AppLanguage.values)
-            Semantics(
-              button: true,
-              selected: language == option,
-              label: option.code.toUpperCase(),
-              onTap: () => onChanged(option),
-              excludeSemantics: true,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onChanged(option),
-                child: Container(
-                  height: 34,
-                  constraints: const BoxConstraints(minWidth: 42),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: language == option
-                        ? AppColors.flame
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(17),
-                  ),
-                  child: Text(
-                    option.code.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.3,
-                      color: language == option
-                          ? AppColors.white
-                          : AppColors.inkMuted,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

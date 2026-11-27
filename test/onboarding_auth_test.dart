@@ -4,6 +4,7 @@ import 'package:gazdirect/config/admin_config.dart';
 import 'package:gazdirect/data/admin_service.dart';
 import 'package:gazdirect/data/auth_service.dart';
 import 'package:gazdirect/data/onboarding_store.dart';
+import 'package:gazdirect/l10n/gaz_strings.dart';
 import 'package:gazdirect/models/admin_user.dart';
 import 'package:gazdirect/screens/auth_screen.dart';
 import 'package:gazdirect/screens/main_shell.dart';
@@ -355,5 +356,35 @@ void main() {
     expect(state.paymentPhone, '671234567');
     expect(state.isSignedIn, isTrue);
     expect(await SessionStore.mode(), SessionStore.account);
+  });
+
+  testWidgets('onboarding carries the EN | FR pill above the artwork',
+      (tester) async {
+    final state = AppState(demoMode: true);
+    await _pump(tester, state, const OnboardingScreen());
+
+    expect(find.text('Skip'), findsOneWidget);
+
+    await tester.tap(find.text('FR'));
+    await tester.pumpAndSettle();
+
+    expect(state.language, AppLanguage.fr);
+    expect(find.text('Passer'), findsOneWidget);
+  });
+
+  testWidgets('the pill translates the sign-up form before an account exists',
+      (tester) async {
+    final state = AppState(demoMode: true);
+    await _pump(tester, state, const AuthScreen());
+
+    expect(find.text('Create your account'), findsOneWidget);
+
+    await tester.tap(find.text('FR'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Créez votre compte'), findsOneWidget);
+    expect(find.text('Inscription'), findsOneWidget);
+    expect(find.text('Créer le compte'), findsOneWidget);
+    expect(state.language, AppLanguage.fr);
   });
 }

@@ -7,6 +7,7 @@ import '../data/onboarding_store.dart';
 import '../l10n/auth_strings.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/language_toggle.dart';
 import 'auth_screen.dart';
 
 /// Night palette shared by the three slides. The navy is sampled from the
@@ -89,7 +90,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = AuthStrings(GazScope.of(context).language);
+    final state = GazScope.of(context);
+    final t = AuthStrings(state.language);
 
     return Scaffold(
       backgroundColor: kOnboardingNavy,
@@ -130,6 +132,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   children: [
                     _PageDots(index: _index, count: 3),
                     const Spacer(),
+                    LanguageToggle(
+                      language: state.language,
+                      onChanged: state.setLanguage,
+                    ),
+                    const SizedBox(width: 6),
                     _SkipButton(label: t.skip, onTap: _finish),
                   ],
                 ),

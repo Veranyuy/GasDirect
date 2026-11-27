@@ -5,6 +5,7 @@ import '../l10n/auth_strings.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
+import '../widgets/language_toggle.dart';
 import 'welcome_screen.dart';
 
 /// Sign up, log in, or walk in as a guest.
@@ -190,6 +191,11 @@ class _AuthScreenState extends State<AuthScreen> {
                           letterSpacing: -0.4,
                           color: AppColors.ink,
                         ),
+                      ),
+                      const Spacer(),
+                      LanguageToggle(
+                        language: state.language,
+                        onChanged: state.setLanguage,
                       ),
                     ],
                   ),
