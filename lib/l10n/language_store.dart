@@ -3,21 +3,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'gaz_strings.dart';
 
-/// Persists the customer's EN | FR choice.
+/// Records the customer's EN | FR pill choice.
+///
+/// English is the language GazDirect opens in. A choice made with the pill
+/// applies for the running session only, so an earlier "FR" tap never makes
+/// the next launch start in French.
 class LanguageStore {
   const LanguageStore._();
 
   static const String storageKey = 'gazdirect.language';
 
-  static Future<AppLanguage> load() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return AppLanguage.fromCode(prefs.getString(storageKey));
-    } catch (error) {
-      debugPrint('GazDirect: language not restored ($error)');
-      return AppLanguage.en;
-    }
-  }
+  /// Always English, whatever the previous session stored.
+  static Future<AppLanguage> load() async => AppLanguage.en;
 
   static Future<void> save(AppLanguage language) async {
     try {
