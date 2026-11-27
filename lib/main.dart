@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config/guest_session.dart';
 import 'config/supabase_config.dart';
+import 'data/admin_service.dart';
 import 'data/dispatch_service.dart';
 import 'data/gas_repository.dart';
 import 'data/order_feed.dart';
@@ -14,6 +15,7 @@ import 'data/payment_service.dart';
 import 'data/supabase_gas_repository.dart';
 import 'l10n/gaz_strings.dart';
 import 'l10n/language_store.dart';
+import 'screens/admin_sign_in_screen.dart';
 import 'screens/splash_screen.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
@@ -40,6 +42,9 @@ Future<void> main() async {
   PaymentGateway payments = kDebugMode
       ? MockPaymentGateway()
       : const OfflinePaymentGateway();
+  AdminGateway admin = kDebugMode
+      ? MockAdminGateway()
+      : const UnavailableAdminGateway();
   try {
     final guestId = await GuestSession.loadOrCreateId();
     await Supabase.initialize(
@@ -51,6 +56,7 @@ Future<void> main() async {
     feed = SupabaseOrderFeed();
     dispatch = SupabaseDispatchGateway();
     payments = SupabasePaymentGateway(guestId: guestId);
+    admin = SupabaseAdminGateway();
   } catch (error) {
     debugPrint('GazDirect: Supabase unavailable ($error)');
   }
@@ -62,6 +68,7 @@ Future<void> main() async {
       feed: feed,
       dispatch: dispatch,
       payments: payments,
+      admin: admin,
       language: language,
     ),
   );
@@ -74,6 +81,7 @@ class GazDirectApp extends StatefulWidget {
     this.feed,
     this.dispatch,
     this.payments,
+    this.admin,
     this.language = AppLanguage.en,
   });
 
@@ -81,6 +89,7 @@ class GazDirectApp extends StatefulWidget {
   final OrderFeed? feed;
   final DispatchGateway? dispatch;
   final PaymentGateway? payments;
+  final AdminGateway? admin;
   final AppLanguage language;
 
   @override
@@ -93,8 +102,13 @@ class _GazDirectAppState extends State<GazDirectApp> {
     feed: widget.feed,
     dispatch: widget.dispatch,
     payments: widget.payments,
+    admin: widget.admin,
     language: widget.language,
   );
+
+  /// True while an admin route is on top, so the panel can use the whole
+  /// browser window instead of the phone-width frame.
+  final ValueNotifier<bool> _fullWidthRoute = ValueNotifier<bool>(false);
 
   @override
   void dispose() {
@@ -111,11 +125,51 @@ class _GazDirectAppState extends State<GazDirectApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         home: const SplashScreen(),
-        builder: (context, child) =>
-            _DeviceFrame(child: child ?? const SizedBox()),
+        // Deep link for authorized staff; unknown paths keep the customer app.
+        routes: {
+          '/admin': (_) => const AdminSignInScreen(),
+        },
+        navigatorObservers: [_AdminRouteObserver(_fullWidthRoute)],
+        builder: (context, child) => ValueListenableBuilder<bool>(
+          valueListenable: _fullWidthRoute,
+          builder: (context, fullWidth, _) {
+            final content = child ?? const SizedBox.shrink();
+            return fullWidth ? content : _DeviceFrame(child: content);
+          },
+        ),
       ),
     );
   }
+}
+
+/// Follows the route stack so `/admin` screens can break out of [_DeviceFrame].
+class _AdminRouteObserver extends NavigatorObserver {
+  _AdminRouteObserver(this._fullWidth);
+
+  final ValueNotifier<bool> _fullWidth;
+
+  void _sync(Route<dynamic>? route) {
+    final next = route?.settings.name?.startsWith('/admin') ?? false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_fullWidth.value != next) _fullWidth.value = next;
+    });
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _sync(route);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _sync(previousRoute);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      _sync(newRoute);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _sync(previousRoute);
 }
 
 /// Keeps the phone layout readable on tablets and wide browser previews.

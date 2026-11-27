@@ -40,6 +40,8 @@ Order orderFromRow(Map<String, dynamic> row) {
     status: OrderStatus.fromId(row['order_status'] as String?),
     paymentStatus: PaymentStatus.fromId(row['payment_status'] as String?),
     customerPhone: row['customer_phone'] as String? ?? '',
+    city: row['city'] as String? ?? '',
+    rawStatus: row['order_status'] as String? ?? '',
     riderId: row['rider_id'] as String?,
     createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
         DateTime.now(),
@@ -73,6 +75,7 @@ GasProduct gasProductFromRow(Map<String, dynamic> row, {bool isTopPick = false})
     accentValue: accent,
     cylinderValue: accent,
     isLastOrdered: isTopPick,
+    isAvailable: row['is_available'] as bool? ?? true,
   );
 }
 

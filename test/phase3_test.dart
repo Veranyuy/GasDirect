@@ -176,7 +176,8 @@ void main() {
     expect(state.dispatchUnlocked, isFalse);
   });
 
-  testWidgets('logo long-press gates the console, then dispatch advances orders',
+  testWidgets(
+      'the hidden subtitle long-press gates the console, then dispatch advances orders',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final order = _order();
@@ -185,7 +186,11 @@ void main() {
 
     await _pump(tester, state, const Scaffold(body: HomeScreen()));
 
-    await tester.longPress(find.byKey(const ValueKey('gazdirect-logo')));
+    // The logo long-press belongs to the admin sign-in; ops keeps its own
+    // hidden entry so customers never trip over either.
+    await tester.longPress(
+      find.byKey(const ValueKey('gazdirect-service-cities')),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Dispatch access'), findsOneWidget);

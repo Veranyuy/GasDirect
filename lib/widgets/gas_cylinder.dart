@@ -6,13 +6,17 @@ import '../theme/app_theme.dart';
 class GasCylinder extends StatelessWidget {
   const GasCylinder({super.key, required this.color, this.height = 84});
 
+  /// Width-to-height ratio of the drawn cylinder, shared with the photo slot
+  /// in [CylinderArt] so both occupy the same footprint.
+  static const double aspectRatio = 0.78;
+
   final Color color;
   final double height;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: height * 0.78,
+      width: height * aspectRatio,
       height: height,
       child: CustomPaint(painter: _CylinderPainter(color)),
     );

@@ -5,13 +5,16 @@ import '../models/gas_product.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
-import '../widgets/gas_cylinder.dart';
+import '../widgets/cylinder_art.dart';
+import '../widgets/gas_depletion_card.dart';
 import '../widgets/map_backdrop.dart';
 import 'checkout_screen.dart';
 import '../models/shop_item.dart';
+import 'admin_sign_in_screen.dart';
 import 'dispatch_screen.dart';
 import 'shop_screen.dart';
 import 'smart_pin_screen.dart';
+import 'usage_survey_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -65,6 +68,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _openUsageSurvey() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const UsageSurveyScreen()),
+    );
+  }
+
   Future<void> _openShop() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const ShopScreen()),
@@ -79,6 +88,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final state = GazScope.of(context);
+    final depletion = state.gasDepletion;
 
     return SafeArea(
       bottom: false,
@@ -90,7 +100,9 @@ class _HomeScreenState extends State<HomeScreen> {
             child: _HomeHeader(
               language: state.language,
               onLanguageChanged: state.setLanguage,
-              onSecretLongPress: () => openDispatchConsole(context),
+              isAdmin: state.isAdmin,
+              onOpenAdmin: () => openAdminPanel(context),
+              onOpsLongPress: () => openDispatchConsole(context),
             ),
           ),
           if (state.isOffline && state.products.isNotEmpty) ...[
@@ -114,12 +126,20 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 22),
           ] else ...[
+            // The gauge exists only for customers who opted into the survey;
+            // everyone else keeps the plain reorder card.
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _RunningLowCard(
-                product: state.selectedProduct,
-                onReorder: _quickReorder,
-              ),
+              child: depletion == null
+                  ? _RunningLowCard(
+                      product: state.selectedProduct,
+                      onReorder: _quickReorder,
+                    )
+                  : GasDepletionCard(
+                      depletion: depletion,
+                      onRecalibrate: _openUsageSurvey,
+                      onRefill: _quickReorder,
+                    ),
             ),
             const SizedBox(height: 22),
             _CylinderCarousel(
@@ -279,12 +299,20 @@ class _HomeHeader extends StatelessWidget {
   const _HomeHeader({
     required this.language,
     required this.onLanguageChanged,
-    required this.onSecretLongPress,
+    required this.isAdmin,
+    required this.onOpenAdmin,
+    required this.onOpsLongPress,
   });
 
   final AppLanguage language;
   final ValueChanged<AppLanguage> onLanguageChanged;
-  final VoidCallback onSecretLongPress;
+
+  /// Only an authenticated admin ever sees the shield button.
+  final bool isAdmin;
+  final VoidCallback onOpenAdmin;
+
+  /// The rider console keeps its own hidden entry on the subtitle.
+  final VoidCallback onOpsLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -295,7 +323,7 @@ class _HomeHeader extends StatelessWidget {
         GestureDetector(
           key: const ValueKey('gazdirect-logo'),
           behavior: HitTestBehavior.opaque,
-          onLongPress: onSecretLongPress,
+          onLongPress: onOpenAdmin,
           child: Container(
             width: 38,
             height: 38,
@@ -324,17 +352,36 @@ class _HomeHeader extends StatelessWidget {
                   letterSpacing: -0.4,
                 ),
               ),
-              Text(
-                t.serviceCities,
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.inkMuted,
+              GestureDetector(
+                key: const ValueKey('gazdirect-service-cities'),
+                behavior: HitTestBehavior.opaque,
+                onLongPress: onOpsLongPress,
+                child: Text(
+                  t.serviceCities,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkMuted,
+                  ),
                 ),
               ),
             ],
           ),
         ),
+        if (isAdmin)
+          IconButton(
+            key: const ValueKey('admin-header-entry'),
+            onPressed: onOpenAdmin,
+            tooltip: 'Admin Panel',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+            icon: const Icon(
+              Icons.shield_outlined,
+              size: 20,
+              color: AppColors.ink,
+            ),
+          ),
         _LanguageToggle(language: language, onChanged: onLanguageChanged),
       ],
     );
@@ -535,10 +582,7 @@ class _CylinderCard extends StatelessWidget {
           ),
           Expanded(
             child: Center(
-              child: GasCylinder(
-                color: product.cylinder,
-                height: 82,
-              ),
+              child: CylinderArt(product: product, height: 82),
             ),
           ),
           Text(
@@ -590,7 +634,11 @@ class _CylinderCard extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              child: Text(GazScope.of(context).t.swapRefill),
+              child: Text(
+                GazScope.of(context).t.swapRefill,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
         ],

@@ -11,6 +11,7 @@ class GasProduct {
     required this.accentValue,
     required this.cylinderValue,
     this.isLastOrdered = false,
+    this.isAvailable = true,
   });
 
   final String id;
@@ -22,6 +23,10 @@ class GasProduct {
   final int accentValue;
   final int cylinderValue;
   final bool isLastOrdered;
+
+  /// `gas_products.is_available`; the customer catalogue only shows true rows,
+  /// the Admin Panel shows both.
+  final bool isAvailable;
 
   Color get accent => Color(accentValue);
   Color get cylinder => Color(cylinderValue);
@@ -43,6 +48,18 @@ class GasProduct {
         accentValue: json['accent_color'] as int? ?? 0xFFFF5A1F,
         cylinderValue: json['cylinder_color'] as int? ?? 0xFF1C6DD0,
         isLastOrdered: json['is_last_ordered'] as bool? ?? false,
+        isAvailable: json['is_available'] as bool? ?? true,
+      );
+
+  GasProduct copyWith({int? priceFcfa, bool? isAvailable}) => GasProduct(
+        id: id,
+        brand: brand,
+        sizeKg: sizeKg,
+        priceFcfa: priceFcfa ?? this.priceFcfa,
+        accentValue: accentValue,
+        cylinderValue: cylinderValue,
+        isLastOrdered: isLastOrdered,
+        isAvailable: isAvailable ?? this.isAvailable,
       );
 
   Map<String, dynamic> toJson() => {
@@ -53,6 +70,7 @@ class GasProduct {
         'accent_color': accentValue,
         'cylinder_color': cylinderValue,
         'is_last_ordered': isLastOrdered,
+        'is_available': isAvailable,
       };
 }
 
@@ -67,12 +85,12 @@ const List<GasProduct> demoProducts = [
     isLastOrdered: true,
   ),
   GasProduct(
-    id: 'sctm-12-5',
-    brand: 'SCTM',
+    id: 'bocom-12-5',
+    brand: 'Bocom',
     sizeKg: 12.5,
-    priceFcfa: 8000,
-    accentValue: 0xFFB0202F,
-    cylinderValue: 0xFFB0202F,
+    priceFcfa: 6500,
+    accentValue: 0xFF12A150,
+    cylinderValue: 0xFF12A150,
   ),
   GasProduct(
     id: 'total-12-5',

@@ -14,6 +14,14 @@ class DeliveryZone {
   final double latitude;
   final double longitude;
 
+  DeliveryZone copyWith({int? feeFcfa}) => DeliveryZone(
+        id: id,
+        name: name,
+        feeFcfa: feeFcfa ?? this.feeFcfa,
+        latitude: latitude,
+        longitude: longitude,
+      );
+
   factory DeliveryZone.fromJson(Map<String, dynamic> json) => DeliveryZone(
         id: json['id'] as String,
         name: json['name'] as String,

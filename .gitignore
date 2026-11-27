@@ -61,3 +61,6 @@ supabase/.branches/
 # Agent / cloud scratch space
 .freebuff/
 .cloud-attachments/
+
+# Local UI review captures
+/screenshots/

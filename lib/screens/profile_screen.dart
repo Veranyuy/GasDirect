@@ -1,12 +1,33 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
+import '../data/background_removal_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/payment_phone.dart';
+import '../widgets/profile_photo_sheet.dart';
+import 'admin_sign_in_screen.dart';
+import 'usage_survey_screen.dart';
 
-class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key, this.backgrounds, this.picker});
+
+  /// Cutout service; tests inject a fake, production calls the Edge Function.
+  final BackgroundRemovalService? backgrounds;
+
+  /// Photo source; tests inject a fake gallery.
+  final PhotoPicker? picker;
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  /// Session-only. The photo is sent to the cutout function and kept in memory,
+  /// never written to Supabase storage, and clears when the app restarts.
+  Uint8List? _photo;
 
   Future<void> _edit(BuildContext context) async {
     final saved = await showDialog<bool>(
@@ -19,6 +40,15 @@ class ProfileScreen extends StatelessWidget {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(t.profileSaved)));
     }
+  }
+
+  Future<void> _changePhoto() async {
+    final photo = await showProfilePhotoSheet(
+      context,
+      service: widget.backgrounds,
+      picker: widget.picker,
+    );
+    if (photo != null && mounted) setState(() => _photo = photo);
   }
 
   @override
@@ -45,20 +75,48 @@ class ProfileScreen extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: const BoxDecoration(
-                    color: AppColors.flameSoft,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    _initials(name),
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.flame,
+                Tooltip(
+                  message: t.changePhoto,
+                  child: GestureDetector(
+                    key: const ValueKey('profile-photo'),
+                    onTap: _changePhoto,
+                    behavior: HitTestBehavior.opaque,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 54,
+                          height: 54,
+                          clipBehavior: Clip.antiAlias,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: AppColors.flameSoft,
+                            shape: BoxShape.circle,
+                          ),
+                          child: _avatar(name),
+                        ),
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: AppColors.ink,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.white,
+                                width: 2,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.photo_camera_outlined,
+                              size: 11,
+                              color: AppColors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -130,6 +188,80 @@ class ProfileScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
+          // Opt-in entry for the smart gas gauge; the survey can be edited or
+          // switched off from here at any time.
+          Material(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              key: const ValueKey('profile-smart-gas'),
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const UsageSurveyScreen(),
+                ),
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: const BoxDecoration(
+                        color: AppColors.ink,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.speed_rounded,
+                        size: 18,
+                        color: AppColors.flame,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t.smartGasSetupTitle,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          Text(
+                            state.usageSurvey == null
+                                ? t.smartGasNotSetUp
+                                : t.smartGasSummary(
+                                    _kgLabel(state.usageSurvey!.sizeKg),
+                                    state.usageSurvey!.householdSize,
+                                  ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.label.copyWith(fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.inkFaint,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
@@ -156,11 +288,7 @@ class ProfileScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                Container(
-                  width: 1,
-                  height: 34,
-                  color: AppColors.line,
-                ),
+                Container(width: 1, height: 34, color: AppColors.line),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -178,10 +306,102 @@ class ProfileScreen extends StatelessWidget {
               ],
             ),
           ),
+          // Admin-only. A customer never has an identity, so this subtree -
+          // and the word "Admin" - is absent from their profile entirely.
+          if (state.isAdmin) ...[
+            const SizedBox(height: 14),
+            Material(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(18),
+              child: InkWell(
+                key: const ValueKey('admin-panel-entry'),
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => openAdminPanel(context),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.line),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: const BoxDecoration(
+                          color: AppColors.ink,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.shield_outlined,
+                          size: 18,
+                          color: AppColors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Admin Panel',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            Text(
+                              state.adminIdentity?.email ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.label.copyWith(fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.inkFaint,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
+
+  /// The chosen photo when there is one, otherwise the name's initials.
+  Widget _avatar(String name) {
+    final initials = Text(
+      _initials(name),
+      style: const TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w800,
+        color: AppColors.flame,
+      ),
+    );
+    final photo = _photo;
+    if (photo == null) return initials;
+    return Image.memory(
+      photo,
+      key: const ValueKey('profile-photo-image'),
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => initials,
+    );
+  }
+
+  static String _kgLabel(double size) => size == size.roundToDouble()
+      ? size.toStringAsFixed(0)
+      : size.toStringAsFixed(1);
 
   static String _initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+'));

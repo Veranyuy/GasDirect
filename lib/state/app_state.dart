@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../config/launch_flags.dart';
 
+import '../data/admin_service.dart';
 import '../data/customer_profile.dart';
 import '../data/dispatch_service.dart';
 import '../data/gas_repository.dart';
@@ -12,14 +13,17 @@ import '../data/offline_cache.dart';
 import '../data/order_feed.dart';
 import '../data/payment_prefs.dart';
 import '../data/payment_service.dart';
+import '../data/usage_survey_store.dart';
 import '../l10n/gaz_strings.dart';
 import '../l10n/language_store.dart';
+import '../models/admin_user.dart';
 import '../models/delivery_zone.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
 import '../models/payment_method.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
+import '../models/usage_survey.dart';
 import '../utils/payment_phone.dart';
 
 const String kDefaultLandmark = "Bong's Hostel, 2nd floor, black gate";
@@ -35,13 +39,16 @@ class AppState extends ChangeNotifier {
     OrderFeed? feed,
     DispatchGateway? dispatch,
     PaymentGateway? payments,
+    AdminGateway? admin,
     bool? mobileMoneyEnabled,
     bool? demoMode,
+    DateTime Function()? clock,
     this.language = AppLanguage.en,
     this.networkTimeout = const Duration(seconds: 15),
     this.orderTimeout = const Duration(seconds: 25),
   })  : _demoMode = demoMode ?? kDebugMode,
         mobileMoneyEnabled = mobileMoneyEnabled ?? kEnableMobileMoney,
+        _clock = clock ?? DateTime.now,
         _paymentMethod = (mobileMoneyEnabled ?? kEnableMobileMoney)
             ? PaymentMethod.mtnMomo
             : PaymentMethod.cashOnDelivery,
@@ -57,7 +64,11 @@ class AppState extends ChangeNotifier {
         _payments = payments ??
             ((demoMode ?? kDebugMode)
                 ? MockPaymentGateway()
-                : const OfflinePaymentGateway()) {
+                : const OfflinePaymentGateway()),
+        _admin = admin ??
+            ((demoMode ?? kDebugMode)
+                ? MockAdminGateway()
+                : const UnavailableAdminGateway()) {
     if (_demoMode) _seedDemoData();
     _paymentSub = _payments.settlements.listen(_applyPaymentResult);
   }
@@ -66,6 +77,7 @@ class AppState extends ChangeNotifier {
   final OrderFeed _feed;
   final DispatchGateway _dispatch;
   final PaymentGateway _payments;
+  final AdminGateway _admin;
 
   /// Ceiling for reads and unlocks; a dead mobile link must resolve into an
   /// error state instead of hanging a spinner.
@@ -80,7 +92,13 @@ class AppState extends ChangeNotifier {
   /// Debug/test fixtures only; release builds start empty and load or restore.
   final bool _demoMode;
 
+  /// Injectable so tests can pin the depletion estimate to a fixed day.
+  final DateTime Function() _clock;
+
   AppLanguage language;
+
+  /// Null until the customer opts into the usage survey.
+  UsageSurvey? _usageSurvey;
 
   List<GasProduct> _products = const [];
   List<DeliveryZone> _zones = const [];
@@ -153,6 +171,15 @@ class AppState extends ChangeNotifier {
   String get zoneName => _zoneName;
   Order? get activeOrder => _activeOrder;
 
+  UsageSurvey? get usageSurvey => _usageSurvey;
+
+  /// Null when the survey was skipped, which is what keeps the gauge off Home.
+  GasDepletion? get gasDepletion {
+    final survey = _usageSurvey;
+    if (survey == null) return null;
+    return GasDepletion.estimate(survey, _clock());
+  }
+
   /// Real figures for the profile card, from the orders loaded for this guest.
   int get ordersCount => _orders.length;
   int get ordersTotalFcfa => _orders
@@ -161,6 +188,50 @@ class AppState extends ChangeNotifier {
 
   /// Last dispatch PIN failure: `invalid`, `locked` or `offline`.
   String? get dispatchError => _dispatchError;
+
+  // --- Admin --------------------------------------------------------------
+
+  /// Null for every customer session, which is what keeps the Admin Panel
+  /// entry points out of the tree entirely.
+  AdminIdentity? _adminIdentity;
+
+  AdminGateway get admin => _admin;
+  AdminIdentity? get adminIdentity => _adminIdentity;
+  bool get isAdmin => _adminIdentity != null;
+  bool get isSuperAdmin => _adminIdentity?.isSuperAdmin ?? false;
+
+  /// Re-checks the persisted Supabase session against `admin_users`.
+  ///
+  /// The gateway signs out an account that is no longer an active admin, so a
+  /// revoked teammate loses the panel on the next check rather than when the
+  /// JWT expires.
+  Future<void> refreshAdminSession() async {
+    try {
+      final identity = await _admin.restore();
+      if (identity == null && _adminIdentity == null) return;
+      _adminIdentity = identity;
+      notifyListeners();
+    } catch (error) {
+      debugPrint('GazDirect: admin session unavailable ($error)');
+    }
+  }
+
+  /// Throws [AdminAuthException]; the sign-in screen translates it.
+  Future<void> adminSignIn(String email, String password) async {
+    final identity = await _admin.signIn(email: email, password: password);
+    _adminIdentity = identity;
+    notifyListeners();
+  }
+
+  Future<void> adminSignOut() async {
+    _adminIdentity = null;
+    notifyListeners();
+    try {
+      await _admin.signOut();
+    } catch (error) {
+      debugPrint('GazDirect: admin sign-out failed ($error)');
+    }
+  }
   bool get dispatchUnlocked => _dispatch.isSignedIn;
 
   /// Localised copy; screens rebuild because [AppState] is a [ChangeNotifier].
@@ -225,6 +296,7 @@ class AppState extends ChangeNotifier {
   /// when the link is down.
   Future<void> load() async {
     _paymentPhone = await PaymentPrefs.load();
+    _usageSurvey = await UsageSurveyStore.load();
     _customerName = await CustomerProfile.loadName();
     _loading = true;
     notifyListeners();
@@ -254,6 +326,7 @@ class AppState extends ChangeNotifier {
       _loading = false;
       notifyListeners();
     }
+    await refreshAdminSession();
   }
 
   /// Writes the last good snapshot so a release launch can start offline.
@@ -371,6 +444,16 @@ class AppState extends ChangeNotifier {
     final saved = await _repository.createOrder(draft).timeout(orderTimeout);
     _orders = [saved, ..._orders];
     _activeOrder = saved;
+    // A refill starts a fresh burn cycle for the gauge.
+    final usage = _usageSurvey;
+    if (usage != null && saved.quantity > 0) {
+      final next = usage.copyWith(
+        sizeKg: saved.sizeKg,
+        lastRefillAt: saved.createdAt,
+      );
+      _usageSurvey = next;
+      await UsageSurveyStore.save(next);
+    }
     _startWatching(saved);
     // Reaching the server proves the link is back.
     _offline = false;
@@ -475,6 +558,22 @@ class AppState extends ChangeNotifier {
     if (match.isNotEmpty) _selectedProductId = match.first.id;
     _quantity = last?.quantity ?? 1;
     notifyListeners();
+  }
+
+  // --- Smart gas ----------------------------------------------------------
+
+  Future<void> saveUsageSurvey(UsageSurvey survey) async {
+    _usageSurvey = survey;
+    notifyListeners();
+    await UsageSurveyStore.save(survey);
+  }
+
+  /// Removes the estimate entirely; Home falls back to the plain reorder card.
+  Future<void> clearUsageSurvey() async {
+    if (_usageSurvey == null) return;
+    _usageSurvey = null;
+    notifyListeners();
+    await UsageSurveyStore.clear();
   }
 
   // --- Live tracking -------------------------------------------------------

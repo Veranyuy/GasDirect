@@ -81,6 +81,8 @@ class Order {
     this.riderId,
     this.rider,
     this.accessories = const [],
+    this.city = '',
+    this.rawStatus = '',
   });
 
   final String id;
@@ -112,6 +114,17 @@ class Order {
   /// Shop extras delivered with this order, priced by the server on insert.
   final List<AccessoryLine> accessories;
 
+  /// `orders.city` (Buea / Limbe), used by the admin queue and sales split.
+  final String city;
+
+  /// The stored `orders.order_status` string. [status] folds `confirming` and
+  /// `confirmed` together for the customer journey, so the admin queue keeps
+  /// the raw value to know whether an order still needs confirming.
+  final String rawStatus;
+
+  bool get needsConfirmation =>
+      rawStatus == 'confirming' || rawStatus == 'pending';
+
   /// True when the order includes a cylinder refill. Accessories-only orders
   /// carry no gas product and a quantity of 0.
   bool get hasGas => productId.isNotEmpty && quantity > 0;
@@ -139,6 +152,9 @@ class Order {
     OrderStatus? status,
     PaymentStatus? paymentStatus,
     Rider? rider,
+    String? riderId,
+    String? rawStatus,
+    String? city,
   }) =>
       Order(
         id: id,
@@ -157,7 +173,9 @@ class Order {
         createdAt: createdAt,
         paymentStatus: paymentStatus ?? this.paymentStatus,
         customerPhone: customerPhone,
-        riderId: riderId,
+        city: city ?? this.city,
+        rawStatus: rawStatus ?? this.rawStatus,
+        riderId: riderId ?? this.riderId,
         rider: rider ?? this.rider,
         accessories: accessories,
       );
@@ -175,6 +193,8 @@ class Order {
         'payment_method': paymentMethod.id,
         'payment_status': paymentStatus.id,
         'customer_phone': customerPhone,
+        'city': city,
+        'raw_status': rawStatus,
         'status': status.id,
         'created_at': createdAt.toIso8601String(),
         'rider_id': riderId ?? rider?.id,
@@ -199,6 +219,8 @@ class Order {
         status: OrderStatus.fromId(json['status'] as String?),
         paymentStatus: PaymentStatus.fromId(json['payment_status'] as String?),
         customerPhone: json['customer_phone'] as String? ?? '',
+        city: json['city'] as String? ?? '',
+        rawStatus: json['raw_status'] as String? ?? '',
         riderId: json['rider_id'] as String?,
         createdAt:
             DateTime.tryParse(json['created_at'] as String? ?? '') ??
@@ -227,16 +249,17 @@ final List<Order> demoOrders = [
     status: OrderStatus.pickedUp,
     paymentStatus: PaymentStatus.paid,
     customerPhone: '671234567',
+    city: 'Buea',
     createdAt: DateTime(2026, 11, 19, 18, 42),
     rider: demoRider,
   ),
   Order(
     id: 'GD-2377',
-    productId: 'sctm-12-5',
-    brand: 'SCTM',
+    productId: 'bocom-12-5',
+    brand: 'Bocom',
     sizeKg: 12.5,
     quantity: 1,
-    unitPriceFcfa: 8000,
+    unitPriceFcfa: 6500,
     deliveryFeeFcfa: 800,
     zoneName: 'Molyko Zone',
     landmark: "Bong's Hostel, 2nd floor, black gate",
@@ -245,6 +268,7 @@ final List<Order> demoOrders = [
     paymentMethod: PaymentMethod.cashOnDelivery,
     status: OrderStatus.delivered,
     paymentStatus: PaymentStatus.paid,
+    city: 'Buea',
     createdAt: DateTime(2026, 11, 12, 9, 5),
   ),
 ];

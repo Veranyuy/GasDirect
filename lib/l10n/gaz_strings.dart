@@ -446,6 +446,78 @@ class GazStrings {
   String get dispatchNoRiders =>
       _s('No riders available', 'Aucun livreur disponible');
 
+  // Smart gas tracking ----------------------------------------------------
+  String get smartGasTitle => _s('Smart gas', 'Gaz intelligent');
+  String get smartGasRemainingLabel =>
+      _s('remaining', 'restant');
+  String get smartGasDaysLabel => _s('days left', 'jours restants');
+  String get smartGasToday => _s('Today', 'Auj.');
+  String smartGasHorizon(int days) => _s('+$days days', '+$days j');
+  String get smartGasLowSoon => _s('Low soon', 'Bientôt vide');
+  String get smartGasRunningLow => _s('Running low', 'Presque vide');
+  String get smartGasRefill => _s('Refill now', 'Recharger');
+  String get smartGasRecalibrate =>
+      _s('Recalibrate estimate', 'Recalibrer l’estimation');
+  String smartGasSummary(String size, int people) => _s(
+        '$size kg · $people people',
+        '$size kg · $people pers.',
+      );
+  String get smartGasNotSetUp =>
+      _s('Not set up yet', 'Pas encore configuré');
+  String get smartGasSetupTitle =>
+      _s('Smart gas tracking', 'Suivi intelligent du gaz');
+  String get smartGasSetupBody => _s(
+        'Estimate how long your cylinder will last from your cooking habits.',
+        'Estimez la durée de votre bouteille selon vos habitudes de cuisson.',
+      );
+  String get surveyTitle => _s('Gas usage setup', 'Réglage de consommation');
+  String get surveyIntro => _s(
+        'Four quick answers and GazDirect can estimate what is left in your cylinder. You can change or turn this off anytime.',
+        'Quatre réponses rapides et GazDirect estime ce qu’il reste dans votre bouteille. Modifiable ou désactivable à tout moment.',
+      );
+  String get surveyCooking =>
+      _s('How often do you cook?', 'À quelle fréquence cuisinez-vous ?');
+  String get surveyCookingLight => _s('Lightly', 'Peu');
+  String get surveyCookingLightBody => _s(
+        '1 meal a day, often eating out',
+        '1 repas par jour, souvent dehors',
+      );
+  String get surveyCookingRegular => _s('Daily', 'Tous les jours');
+  String get surveyCookingRegularBody => _s(
+        '2–3 meals a day for the household',
+        '2 à 3 repas par jour pour le foyer',
+      );
+  String get surveyCookingHeavy => _s('Heavy use', 'Forte utilisation');
+  String get surveyCookingHeavyBody => _s(
+        '4+ meals, boiling water, large pots',
+        '4 repas et plus, eau bouillie, grandes marmites',
+      );
+  String get surveyCylinder => _s('Cylinder size', 'Taille de la bouteille');
+  String get surveyHousehold =>
+      _s('People in your household', 'Personnes dans le foyer');
+  String surveyHouseholdValue(int people) => _s(
+        '$people ${people == 1 ? 'person' : 'people'}',
+        '$people ${people == 1 ? 'personne' : 'personnes'}',
+      );
+  String get surveyLastRefill =>
+      _s('When did you last refill?', 'Quand avez-vous rechargé ?');
+  String get surveyRefilledToday => _s('Today', 'Aujourd’hui');
+  String surveyRefilledDaysAgo(int days) => _s(
+        days == 1 ? '1 day ago' : '$days days ago',
+        days == 1 ? 'il y a 1 jour' : 'il y a $days jours',
+      );
+  String surveyEstimate(int days) => _s(
+        'Estimated: about $days ${days == 1 ? 'day' : 'days'} of gas left',
+        'Estimation : environ $days ${days == 1 ? 'jour' : 'jours'} de gaz restant',
+      );
+  String get surveySave =>
+      _s('Save and show my gauge', 'Enregistrer et afficher la jauge');
+  String get surveySkip => _s('Not now', 'Plus tard');
+  String get surveyTurnOff => _s('Stop tracking', 'Désactiver le suivi');
+  String get surveySaved => _s('Gauge updated', 'Jauge mise à jour');
+  String get surveyTurnedOff =>
+      _s('Smart gas tracking off', 'Suivi intelligent désactivé');
+
   // Navigation / profile --------------------------------------------------
   String get navHome => _s('Home', 'Accueil');
   String get navOrders => _s('Orders', 'Commandes');
@@ -472,4 +544,36 @@ class GazStrings {
       _s('Lifetime refills', 'Recharges au total');
   String cylinders(int count) =>
       _s('$count cylinders', '$count bouteilles');
+
+  // Profile photo (ApyHub cutout) -------------------------------------------
+  String get profilePhotoTitle => _s('Profile photo', 'Photo de profil');
+  String get profilePhotoHint => _s(
+        'Pick a photo and we remove the background for a clean cutout.',
+        'Choisissez une photo : nous retirons l’arrière-plan pour un détourage net.',
+      );
+  String get changePhoto => _s('Change photo', 'Changer la photo');
+  String get choosePhoto => _s('Choose photo', 'Choisir une photo');
+  String get removeBackground =>
+      _s('Remove background', 'Retirer l’arrière-plan');
+  String get backgroundRemoved =>
+      _s('Transparent PNG ready', 'PNG transparent prêt');
+  String get showOriginal => _s('Show original', 'Voir l’original');
+  String get showCutout => _s('Show cutout', 'Voir le détourage');
+  String get backgroundRemovalFailed => _s(
+        'We could not remove the background. Your photo is unchanged — try again.',
+        'Impossible de retirer l’arrière-plan. Votre photo reste intacte — réessayez.',
+      );
+  String get photoTooLarge => _s(
+        'That photo is over 10 MB. Pick a smaller one.',
+        'Cette photo dépasse 10 Mo. Choisissez-en une plus légère.',
+      );
+  String get photoUnsupported => _s(
+        'Use a JPEG, PNG or WebP photo.',
+        'Utilisez une photo JPEG, PNG ou WebP.',
+      );
+  String get photoPickerUnavailable => _s(
+        'The photo picker is not available on this device.',
+        'Le sélecteur de photos n’est pas disponible sur cet appareil.',
+      );
+  String get done => _s('Done', 'Terminé');
 }

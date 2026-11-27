@@ -1,0 +1,199 @@
+import 'gaz_strings.dart';
+
+/// Copy for the Admin Panel, in English and French.
+///
+/// Kept apart from [GazStrings] because none of it is ever shown to a customer:
+/// the whole surface is behind the admin sign-in.
+class AdminStrings {
+  const AdminStrings(this.language);
+
+  final AppLanguage language;
+
+  bool get isFrench => language == AppLanguage.fr;
+
+  String _s(String en, String fr) => isFrench ? fr : en;
+
+  // Shared ------------------------------------------------------------------
+  String get title => _s('Admin Panel', 'Panneau admin');
+  String get signInTitle => _s('Admin sign-in', 'Connexion admin');
+  String get signInSubtitle => _s(
+        'Authorized staff only. Customers never see this screen.',
+        'Personnel autorisé uniquement. Les clients ne voient jamais cet écran.',
+      );
+  String get email => _s('Email', 'E-mail');
+  String get emailHint => 'you@example.com';
+  String get password => _s('Password', 'Mot de passe');
+  String get signIn => _s('Sign in', 'Se connecter');
+  String get signOut => _s('Sign out', 'Se déconnecter');
+  String get accessHint => _s(
+        'Access is granted by the Super Admin. If you were just added, ask them to set up your login.',
+        'L’accès est accordé par le super admin. Si vous venez d’être ajouté, demandez-lui de créer votre accès.',
+      );
+  String get unauthorized => 'Unauthorized / Accès refusé';
+  String get unauthorizedBody => _s(
+        'This account is not an active GazDirect admin. It has been signed out.',
+        'Ce compte n’est pas un administrateur GazDirect actif. La session a été fermée.',
+      );
+  String get invalidCredentials =>
+      _s('Wrong email or password.', 'E-mail ou mot de passe incorrect.');
+  String get emailNotConfirmed => _s(
+        'Confirm your email address, then sign in again.',
+        'Confirmez votre adresse e-mail, puis reconnectez-vous.',
+      );
+  String get offline =>
+      _s('No connection — try again.', 'Pas de connexion — réessayez.');
+  String get emailRequired =>
+      _s('Enter your email address.', 'Saisissez votre adresse e-mail.');
+  String get passwordRequired =>
+      _s('Enter your password.', 'Saisissez votre mot de passe.');
+  String get retry => _s('Try again', 'Réessayer');
+  String get refresh => _s('Refresh', 'Actualiser');
+  String get loadFailed =>
+      _s('Could not load — check your connection', 'Chargement impossible — vérifiez votre connexion');
+  String get saveFailed =>
+      _s('Could not save — try again', 'Enregistrement impossible — réessayez');
+  String get saved => _s('Saved', 'Enregistré');
+  String get sessionExpired => _s(
+        'Admin session expired — sign in again.',
+        'Session admin expirée — reconnectez-vous.',
+      );
+  String get sessionExpiredBody => _s(
+        'Your access was revoked or your session ended. Nothing here is visible to customers.',
+        'Votre accès a été révoqué ou votre session a pris fin. Rien ici n’est visible pour les clients.',
+      );
+  String get backToApp => _s('Back to app', 'Retour à l’application');
+
+  // Tabs --------------------------------------------------------------------
+  String get tabOrders => _s('Orders', 'Commandes');
+  String get tabStock => _s('Stock', 'Stock');
+  String get tabZones => _s('Zones', 'Zones');
+  String get tabSales => _s('Sales', 'Ventes');
+  String get tabTeam => _s('Team', 'Équipe');
+
+  String get ordersTitle => _s('Orders control', 'Contrôle des commandes');
+  String get stockTitle => _s('Cylinders & shop', 'Bouteilles & boutique');
+  String get zonesTitle => _s('Zones & riders', 'Zones & livreurs');
+  String get salesTitle => _s('Today’s sales', 'Ventes du jour');
+  String get teamTitle => _s('Team & access', 'Équipe & accès');
+
+  // Orders ------------------------------------------------------------------
+  String get allCities => _s('All', 'Toutes');
+  String get statusLabel => _s('Status', 'Statut');
+  String get filterActive => _s('Active', 'Actives');
+  String get filterNeedsConfirm => _s('Needs confirming', 'À confirmer');
+  String get filterAll => _s('All orders', 'Toutes');
+  String get filterDelivered => _s('Delivered', 'Livrées');
+  String get filterCancelled => _s('Cancelled', 'Annulées');
+  String get needsConfirm => _s('New', 'Nouvelle');
+  String get confirmOrder => _s('Confirm Order', 'Confirmer');
+  String get assignRider => _s('Assign Rider', 'Assigner un livreur');
+  String get advanceStatus => _s('Advance Status', 'Avancer');
+  String get cancelOrder => _s('Cancel Order', 'Annuler');
+  String get cancelConfirmTitle =>
+      _s('Cancel this order?', 'Annuler cette commande ?');
+  String get cancelConfirmBody => _s(
+        'The customer loses the delivery and any extras go back to stock. This cannot be undone.',
+        'Le client perd la livraison et les extras retournent en stock. Action irréversible.',
+      );
+  String get keepOrder => _s('Keep order', 'Conserver');
+  String get simulateGps => _s('Simulate GPS', 'Simuler le GPS');
+  String get noOrders => _s(
+        'No orders match these filters.', 'Aucune commande pour ces filtres.');
+  String get noRiderAssigned =>
+      _s('No rider assigned yet', 'Aucun livreur assigné');
+  String get assignRiderFirst =>
+      _s('Assign a rider first', 'Assignez d’abord un livreur');
+  String get chooseRider => _s('Choose a rider', 'Choisir un livreur');
+  String get noRiders => _s('No riders yet', 'Aucun livreur');
+  String get orderUpdated => _s('Order updated', 'Commande mise à jour');
+  String get updateFailed =>
+      _s('Update failed — try again', 'Mise à jour impossible — réessayez');
+  String get riderMoved =>
+      _s('Rider position synced', 'Position du livreur synchronisée');
+  String get customerPhone => _s('Customer phone', 'Téléphone client');
+  String get landmark => _s('Landmark', 'Repère');
+  String get extras => _s('Extras', 'Extras');
+  String get total => _s('Total', 'Total');
+  String get city => _s('City', 'Ville');
+
+  // Stock -------------------------------------------------------------------
+  String get cylindersSection => _s('Gas cylinders', 'Bouteilles de gaz');
+  String get shopSection => _s('Shop & extras', 'Boutique & extras');
+  String get price => _s('Price (FCFA)', 'Prix (FCFA)');
+  String get stockQty => _s('Stock', 'Stock');
+  String get available => _s('Available', 'Disponible');
+  String get unavailable => _s('Hidden', 'Masqué');
+  String get priceHint =>
+      _s('Press Enter to save', 'Appuyez sur Entrée pour enregistrer');
+  String get invalidPrice =>
+      _s('Enter a price above 0', 'Saisissez un prix supérieur à 0');
+  String get invalidStock =>
+      _s('Enter a stock of 0 or more', 'Saisissez un stock de 0 ou plus');
+
+  // Zones & riders ----------------------------------------------------------
+  String get deliveryFee => _s('Delivery fee (FCFA)', 'Frais de livraison (FCFA)');
+  String get zonesSection => _s('Buea & Limbe zones', 'Zones Buea & Limbe');
+  String get ridersSection => _s('Riders', 'Livreurs');
+  String get online => _s('Online', 'En ligne');
+  String get offlineRider => _s('Offline', 'Hors ligne');
+  String get addRider => _s('Add rider', 'Ajouter un livreur');
+  String get editRider => _s('Edit rider', 'Modifier le livreur');
+  String get riderName => _s('Full name', 'Nom complet');
+  String get riderPhone => _s('Phone', 'Téléphone');
+  String get riderPlate => _s('Plate number', 'Plaque');
+  String get riderCity => _s('City', 'Ville');
+  String get save => _s('Save', 'Enregistrer');
+  String get riderSaved => _s('Rider saved', 'Livreur enregistré');
+  String get riderRequired => _s(
+        'A name, phone and plate are required.', 'Nom, téléphone et plaque requis.');
+
+  // Sales -------------------------------------------------------------------
+  String get todaysOrders => _s('Today’s orders', 'Commandes du jour');
+  String get deliveredDeliveries =>
+      _s('Confirmed deliveries', 'Livraisons confirmées');
+  String get revenue => _s('Revenue', 'Recettes');
+  String get buea => 'Buea';
+  String get limbe => 'Limbe';
+  String get splitTitle => _s('Buea vs Limbe', 'Buea vs Limbe');
+  String get ordersWord => _s('orders', 'commandes');
+
+  // Team --------------------------------------------------------------------
+  String get teamSuperOnly =>
+      _s('Super admin only', 'Super admin uniquement');
+  String get teamSuperOnlyBody => _s(
+        'Only ${'veranyuykarlayuni@gmail.com'} can see or change the admin team.',
+        'Seul ${'veranyuykarlayuni@gmail.com'} peut voir ou modifier l’équipe admin.',
+      );
+  String get grantAdmin => _s('Grant admin access', 'Accorder l’accès admin');
+  String get grantAdminBody => _s(
+        'Enter the teammate’s email. They must sign in with that exact address.',
+        'Saisissez l’e-mail du coéquipier. Il doit se connecter avec cette adresse exacte.',
+      );
+  String get grant => _s('Grant', 'Accorder');
+  String get cancel => _s('Cancel', 'Annuler');
+  String get noTeam => _s('No admins yet', 'Aucun admin');
+  String get role => _s('Role', 'Rôle');
+  String get roleSuper => _s('Super Admin', 'Super Admin');
+  String get roleAdmin => _s('Admin', 'Admin');
+  String get active => _s('Active', 'Actif');
+  String get revoked => _s('Revoked', 'Révoqué');
+  String get addedBy => _s('Added by', 'Ajouté par');
+  String get you => _s('You', 'Vous');
+  String get grantSuccess => _s('Admin access granted', 'Accès admin accordé');
+  String get revokeSuccess => _s('Access updated', 'Accès mis à jour');
+  String get removeAdmin => _s('Remove', 'Retirer');
+  String get removeConfirm => _s(
+        'Remove this admin?', 'Retirer cet administrateur ?');
+  String get removeConfirmBody => _s(
+        'They lose the Admin Panel immediately. Their login still exists.',
+        'Il perd immédiatement le panneau admin. Son identifiant existe toujours.',
+      );
+  String get emailTaken =>
+      _s('That email is already an admin.', 'Cet e-mail est déjà administrateur.');
+  String get protectedAdmin => _s(
+        'The Super Admin account cannot be removed or deactivated.',
+        'Le compte super admin ne peut être retiré ni désactivé.',
+      );
+  String get notAllowed =>
+      _s('Only the Super Admin can do that.', 'Seul le super admin peut faire cela.');
+}

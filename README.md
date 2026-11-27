@@ -45,5 +45,6 @@ release runs but not for Play.
 ## Backend
 
 `supabase/migrations/` contains a reproducible baseline and the remote
-migration history; `supabase/functions/` contains both Edge Functions. See
-`supabase/README.md` for deployment, secrets and dispatch PIN rotation.
+migration history; `supabase/functions/` contains the three Edge Functions,
+including the ApyHub profile-photo cutout. See `supabase/README.md` for
+deployment, secrets and dispatch PIN rotation.

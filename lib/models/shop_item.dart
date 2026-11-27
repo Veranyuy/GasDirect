@@ -27,6 +27,18 @@ class ShopItem {
 
   bool get inStock => isAvailable && stockQty > 0;
 
+  ShopItem copyWith({int? priceFcfa, int? stockQty, bool? isAvailable}) =>
+      ShopItem(
+        id: id,
+        nameEn: nameEn,
+        nameFr: nameFr,
+        category: category,
+        priceFcfa: priceFcfa ?? this.priceFcfa,
+        stockQty: stockQty ?? this.stockQty,
+        isAvailable: isAvailable ?? this.isAvailable,
+        sortOrder: sortOrder,
+      );
+
   factory ShopItem.fromJson(Map<String, dynamic> json) => ShopItem(
         id: json['id'] as String,
         nameEn: json['name_en'] as String? ?? '',

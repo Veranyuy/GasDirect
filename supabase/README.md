@@ -3,7 +3,8 @@
 - `migrations/` — reproducible schema, guards, RLS and launch seed. Start with
   the baseline; see `migrations/README.md` for the remote history.
 - `functions/` — `initiate-payment` (sandbox by default, live when provider
-  secrets exist) and `payment-webhook` (HMAC-verified provider callback).
+  secrets exist), `payment-webhook` (HMAC-verified provider callback) and
+  `remove-background` (ApyHub cutouts; needs the `APY_TOKEN` secret).
 - `tests/` — transactional checks (stock race, service-area/fee guard, rider
   privacy, order recovery); safe to run against the live project because they
   all roll back.
@@ -32,5 +33,7 @@ cancelled.
 | API URL | `https://yqbamwkshtofusdnsowy.supabase.co` |
 | Publishable key | Ships in the app (`lib/config/supabase_config.dart`), overridable with `--dart-define` |
 
-Provider credentials, `PAYMENT_WEBHOOK_SECRET` and callback URLs are Supabase
-Edge Function secrets. They are never committed and never sent to the client.
+Provider credentials, `PAYMENT_WEBHOOK_SECRET`, `APY_TOKEN` and callback URLs are
+Supabase Edge Function secrets. They are never committed and never sent to the
+client. For `supabase functions serve`, copy `functions/.env.example` to
+`functions/.env` (git-ignored) and fill in the token.
