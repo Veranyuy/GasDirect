@@ -10,6 +10,7 @@ import 'package:gazdirect/screens/auth_screen.dart';
 import 'package:gazdirect/screens/main_shell.dart';
 import 'package:gazdirect/screens/onboarding_screen.dart';
 import 'package:gazdirect/screens/profile_screen.dart';
+import 'package:gazdirect/screens/splash_screen.dart';
 import 'package:gazdirect/state/app_state.dart';
 import 'package:gazdirect/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -356,6 +357,26 @@ void main() {
     expect(state.paymentPhone, '671234567');
     expect(state.isSignedIn, isTrue);
     expect(await SessionStore.mode(), SessionStore.account);
+  });
+
+  testWidgets('the very first screen offers the EN | FR choice',
+      (tester) async {
+    final state = AppState(demoMode: true);
+    await _pump(tester, state, const SplashScreen());
+
+    expect(find.text('EN'), findsOneWidget);
+    expect(find.text('FR'), findsOneWidget);
+
+    await tester.tap(find.text('FR'));
+    await tester.pump();
+
+    // The tap switches language without skipping the splash.
+    expect(state.language, AppLanguage.fr);
+    expect(find.byType(SplashScreen), findsOneWidget);
+
+    // Let the splash finish so no timer outlives the test.
+    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('onboarding carries the EN | FR pill above the artwork',

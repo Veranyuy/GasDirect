@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data/onboarding_store.dart';
+import '../l10n/gaz_strings.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/language_toggle.dart';
 import 'auth_screen.dart';
 import 'main_shell.dart';
 import 'onboarding_screen.dart';
@@ -30,6 +32,14 @@ class _SplashScreenState extends State<SplashScreen> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  /// The language choice is offered on the first screen; switching keeps the
+  /// splash up for another beat so the pill does not get swept away mid-tap.
+  void _chooseLanguage(AppLanguage next) {
+    GazScope.of(context).setLanguage(next);
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 1200), _openNext);
   }
 
   /// First launch opens the carousel, a seen-but-undecided install opens the
@@ -58,6 +68,8 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final state = GazScope.of(context);
+
     return Scaffold(
       backgroundColor: AppColors.flame,
       body: GestureDetector(
@@ -101,7 +113,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
+              const               Text(
                 'GazDirect',
                 style: TextStyle(
                   color: AppColors.white,
@@ -109,6 +121,11 @@ class _SplashScreenState extends State<SplashScreen> {
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.8,
                 ),
+              ),
+              const SizedBox(height: 26),
+              LanguageToggle(
+                language: state.language,
+                onChanged: _chooseLanguage,
               ),
             ],
           ),
