@@ -138,11 +138,11 @@ void main() {
       const Offset(-400, 0),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('SMART GAS TRACKING'), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboarding-hero-2')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('onboarding-next')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('CASH ON DELIVERY'), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboarding-hero-3')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('onboarding-get-started')));
     await tester.pumpAndSettle();

@@ -68,8 +68,10 @@ flutter:
   # licensing for each photo are in `docs/cylinder-image-sources.md`.
   assets:
     - assets/images/cylinders/
-    # First-launch hero illustration (cropped from the supplied artwork).
-    - assets/images/onboarding/
+    # First-launch onboarding deck: three tall illustrated screens.
+    - assets/images/onboarding_slide_1.png
+    - assets/images/onboarding_slide_2.png
+    - assets/images/onboarding_slide_3.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

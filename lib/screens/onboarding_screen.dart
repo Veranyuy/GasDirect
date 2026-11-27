@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -6,7 +7,6 @@ import '../data/onboarding_store.dart';
 import '../l10n/auth_strings.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
-import '../widgets/gas_cylinder.dart';
 import 'auth_screen.dart';
 
 /// Night palette shared by the three slides. The navy is sampled from the
@@ -16,19 +16,33 @@ const Color kOnboardingNavy = Color(0xFF2D333A);
 const Color kOnboardingDeep = Color(0xFF191E25);
 const Color kOnboardingMuted = Color(0xFFA9B3C0);
 
-/// The supplied illustration, cropped out of its phone mock-up.
-const String kOnboardingHeroAsset =
-    'assets/images/onboarding/onboarding_slide_1.png';
+/// Slide 1: the supplied lady-orders / cargo-tricycle illustration, cropped out
+/// of its phone mock-up.
+const String kOnboardingHeroAsset = 'assets/images/onboarding_slide_1.png';
 
 /// Intrinsic size of [kOnboardingHeroAsset].
 const Size kOnboardingHeroSize = Size(586, 713);
 
-/// The baked "CONTINUE TO SIGN UP" pill, as fractions of the artwork, so the
-/// tap target lands exactly on the painted button at every width.
+/// The baked "CONTINUE TO SIGN UP" pill on slide 1, as fractions of the
+/// artwork, so the tap target lands exactly on the painted button at every
+/// width.
 const Rect kOnboardingHeroCta = Rect.fromLTRB(0.0648, 0.8640, 0.9061, 0.9593);
 
-/// Three-slide first launch: the illustrated hero, the 1-to-1 swap story and
-/// the shop / cash-on-delivery story. Shown once, then remembered.
+/// Slides 2 and 3: the tall 9:16 illustrated screens.
+const String kOnboardingSwapAsset = 'assets/images/onboarding_slide_2.png';
+const String kOnboardingShopAsset = 'assets/images/onboarding_slide_3.png';
+
+/// Intrinsic size of both tall slides. The painted dots and "Skip" row is
+/// trimmed off the top: the app draws its own, and a painted copy would sit
+/// half-cropped at the edge on a 9:19 phone.
+const Size kOnboardingTallSize = Size(768, 1306);
+
+/// The baked "NEXT" / "GET STARTED" pill on slides 2 and 3, as fractions of
+/// [kOnboardingTallSize].
+const Rect kOnboardingTallCta = Rect.fromLTRB(0.0638, 0.8800, 0.9128, 0.9487);
+
+/// Three-slide first launch: the illustrated hero, the safe-swap story and the
+/// extras / cash-on-delivery story. Shown once, then remembered.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -88,21 +102,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             onPageChanged: (index) => setState(() => _index = index),
             children: [
               _HeroSlide(onContinue: _finish),
-              _StorySlide(
-                title: t.slideSwapTitle,
-                body: t.slideSwapBody,
-                art: _SwapArt(strings: t),
+              _DeckSlide(
+                asset: kOnboardingSwapAsset,
+                imageKey: 'onboarding-hero-2',
                 buttonKey: 'onboarding-next',
                 buttonLabel: t.next,
                 onPressed: _next,
               ),
-              _StorySlide(
-                title: t.slideShopTitle,
-                body: t.slideShopBody,
-                art: _ShopArt(strings: t),
+              _DeckSlide(
+                asset: kOnboardingShopAsset,
+                imageKey: 'onboarding-hero-3',
                 buttonKey: 'onboarding-get-started',
                 buttonLabel: t.getStarted,
-                onPressed: _next,
+                onPressed: _finish,
               ),
             ],
           ),
@@ -156,6 +168,9 @@ class _HeroSlide extends StatelessWidget {
 
         return Stack(
           children: [
+            Positioned.fill(
+              child: _AmbientArt(asset: kOnboardingHeroAsset),
+            ),
             Positioned(
               left: 0,
               right: 0,
@@ -173,12 +188,12 @@ class _HeroSlide extends StatelessWidget {
                       errorBuilder: (_, _, _) => const _HeroFallback(),
                     ),
                   ),
-                  // Feather the artwork's top edge into the sky above it.
+                  // Feather the artwork's top edge into the glow above it.
                   Positioned(
                     top: 0,
                     left: 0,
                     right: 0,
-                    height: 20,
+                    height: 28,
                     child: IgnorePointer(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -262,468 +277,157 @@ class _HeroFallback extends StatelessWidget {
   }
 }
 
-class _StorySlide extends StatelessWidget {
-  const _StorySlide({
-    required this.title,
-    required this.body,
-    required this.art,
+/// Slides 2 and 3: the illustration spans the full width and sits on the
+/// bottom edge, so its painted CTA lands where the thumb expects it. The
+/// painted pill is the tap target, exactly like the hero slide.
+class _DeckSlide extends StatelessWidget {
+  const _DeckSlide({
+    required this.asset,
+    required this.imageKey,
     required this.buttonKey,
     required this.buttonLabel,
     required this.onPressed,
   });
 
-  final String title;
-  final String body;
-  final Widget art;
+  final String asset;
+  final String imageKey;
   final String buttonKey;
   final String buttonLabel;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final topInset = MediaQuery.viewPaddingOf(context).top;
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(22, topInset + 58, 22, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Center(
-              child: FittedBox(fit: BoxFit.scaleDown, child: art),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            title,
-            style: const TextStyle(
-              color: AppColors.white,
-              fontSize: 22,
-              height: 1.18,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.2,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            body,
-            style: const TextStyle(
-              color: kOnboardingMuted,
-              fontSize: 13.5,
-              height: 1.55,
-            ),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            height: 56,
-            child: FilledButton(
-              key: ValueKey(buttonKey),
-              onPressed: onPressed,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.flame,
-                foregroundColor: AppColors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final height = math.min(
+          constraints.maxHeight - bottomInset,
+          width * kOnboardingTallSize.height / kOnboardingTallSize.width,
+        );
+
+        return Stack(
+          children: [
+            Positioned.fill(child: _AmbientArt(asset: asset)),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: bottomInset,
+              height: height,
+              child: Stack(
                 children: [
-                  Text(
-                    buttonLabel,
-                    style: const TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
+                  Positioned.fill(
+                    child: Image.asset(
+                      asset,
+                      key: ValueKey(imageKey),
+                      fit: BoxFit.cover,
+                      filterQuality: FilterQuality.medium,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => const _DeckFallback(),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.arrow_forward_rounded, size: 18),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Slide 2 artwork: an empty cylinder swapped for a sealed one, with the Smart
-/// Gas gauge underneath. Drawn with the same widget as Home and checkout.
-class _SwapArt extends StatelessWidget {
-  const _SwapArt({required this.strings});
-
-  final AuthStrings strings;
-
-  @override
-  Widget build(BuildContext context) {
-    const empty = Color(0xFF7C93AF);
-    const full = Color(0xFFFF7A3D);
-
-    return _ArtCard(
-      child: Stack(
-        children: [
-          Positioned(
-            left: -50,
-            top: -70,
-            child: Container(
-              width: 250,
-              height: 250,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    AppColors.flame.withValues(alpha: 0.34),
-                    AppColors.flame.withValues(alpha: 0),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 16,
-            left: 16,
-            child: _Chip(
-              icon: Icons.swap_horiz_rounded,
-              label: strings.oneToOneSwap,
-            ),
-          ),
-          const Positioned(
-            top: 16,
-            right: 16,
-            child: _Chip(icon: Icons.speed_rounded, label: '68%'),
-          ),
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                const Opacity(
-                  opacity: 0.45,
-                  child: GasCylinder(color: empty, height: 104),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 32, left: 4, right: 4),
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: const BoxDecoration(
-                      color: AppColors.flame,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x66FF5A1F),
-                          blurRadius: 18,
-                          offset: Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.swap_horiz_rounded,
-                      size: 22,
-                      color: AppColors.white,
-                    ),
-                  ),
-                ),
-                const GasCylinder(color: full, height: 122),
-              ],
-            ),
-          ),
-          Positioned(
-            left: 20,
-            right: 20,
-            bottom: 18,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Text(
-                      '68%',
-                      style: TextStyle(
-                        color: AppColors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: const Text(
-                        '~19 days',
-                        style: TextStyle(
-                          color: kOnboardingMuted,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 7),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: SizedBox(
-                    height: 7,
-                    child: Row(
-                      // Stretch so the empty boxes paint their full height.
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          flex: 68,
-                          child: const ColoredBox(color: AppColors.flame),
-                        ),
-                        Expanded(
-                          flex: 32,
-                          child: ColoredBox(
-                            color: AppColors.white.withValues(alpha: 0.12),
+                  // Feather the top edge into the glow above it.
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 40,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              kOnboardingNavy,
+                              kOnboardingNavy.withValues(alpha: 0),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Slide 3 artwork: the extras shelf plus the cash-on-delivery handover.
-class _ShopArt extends StatelessWidget {
-  const _ShopArt({required this.strings});
-
-  final AuthStrings strings;
-
-  @override
-  Widget build(BuildContext context) {
-    return _ArtCard(
-      child: Stack(
-        children: [
-          Positioned(
-            right: -60,
-            top: -80,
-            child: Container(
-              width: 240,
-              height: 240,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    const Color(0xFF3D7BFF).withValues(alpha: 0.26),
-                    const Color(0xFF3D7BFF).withValues(alpha: 0),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const Positioned(
-            top: 14,
-            right: 16,
-            child: _Chip(
-              icon: Icons.electric_rickshaw_rounded,
-              label: 'Buea · Limbe',
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 58, 16, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: const [
-                _ShelfTile(
-                  icon: Icons.propane_tank_outlined,
-                  tint: AppColors.flame,
-                ),
-                _ShelfTile(icon: Icons.build_rounded, tint: Color(0xFF6AA6FF)),
-                _ShelfTile(
-                  icon: Icons.blender_outlined,
-                  tint: Color(0xFF59C191),
-                ),
-              ],
-            ),
-          ),
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 18,
-            child: Container(
-              height: 62,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: AppColors.white.withValues(alpha: 0.07),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: AppColors.white.withValues(alpha: 0.08),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: const BoxDecoration(
-                      color: AppColors.cashGreen,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.payments_outlined,
-                      size: 18,
-                      color: AppColors.cashGreenDeep,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      strings.cashOnDelivery,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.white,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  const Icon(
-                    Icons.check_circle_rounded,
-                    size: 17,
-                    color: AppColors.cashGreenDeep,
+                  Positioned(
+                    left: width * kOnboardingTallCta.left,
+                    top: height * kOnboardingTallCta.top,
+                    width: width *
+                        (kOnboardingTallCta.right - kOnboardingTallCta.left),
+                    height: height *
+                        (kOnboardingTallCta.bottom - kOnboardingTallCta.top),
+                    child: Semantics(
+                      button: true,
+                      label: buttonLabel,
+                      child: GestureDetector(
+                        key: ValueKey(buttonKey),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onPressed,
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Fills whatever the fitted artwork leaves over — the space above a tall
+/// slide, the whole frame behind the hero — with the same picture blurred and
+/// dimmed. The screen reads edge to edge without cropping the drawing.
+class _AmbientArt extends StatelessWidget {
+  const _AmbientArt({required this.asset});
+
+  final String asset;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: 32,
+              sigmaY: 32,
+              tileMode: TileMode.clamp,
+            ),
+            child: Transform.scale(
+              scale: 1.2,
+              child: Image.asset(
+                asset,
+                fit: BoxFit.cover,
+                alignment: Alignment.bottomCenter,
+                filterQuality: FilterQuality.low,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
           ),
+          const ColoredBox(color: Color(0xB3181D24)),
         ],
       ),
     );
   }
 }
 
-class _ArtCard extends StatelessWidget {
-  const _ArtCard({required this.child});
-
-  final Widget child;
+class _DeckFallback extends StatelessWidget {
+  const _DeckFallback();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 340,
-      height: 300,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: AppColors.white.withValues(alpha: 0.08)),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF2B3542), Color(0xFF141920)],
+    return const ColoredBox(
+      color: kOnboardingDeep,
+      child: Center(
+        child: Icon(
+          Icons.local_fire_department_rounded,
+          color: AppColors.flame,
+          size: 44,
         ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x59000000),
-            blurRadius: 30,
-            offset: Offset(0, 16),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-}
-
-class _ShelfTile extends StatelessWidget {
-  const _ShelfTile({required this.icon, required this.tint});
-
-  final IconData icon;
-  final Color tint;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 92,
-      height: 104,
-      decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.white.withValues(alpha: 0.07)),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: tint.withValues(alpha: 0.16),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 22, color: tint),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            width: 40,
-            height: 5,
-            decoration: BoxDecoration(
-              color: AppColors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-          const SizedBox(height: 5),
-          Container(
-            width: 24,
-            height: 5,
-            decoration: BoxDecoration(
-              color: AppColors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: AppColors.flame),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
       ),
     );
   }
