@@ -186,6 +186,7 @@ class DispatchScreen extends StatefulWidget {
 
 class _DispatchScreenState extends State<DispatchScreen> {
   List<Order> _orders = const [];
+  List<Rider> _riders = const [];
   Rider? _rider;
   bool _loading = true;
   bool _busy = false;
@@ -223,11 +224,12 @@ class _DispatchScreenState extends State<DispatchScreen> {
     }
     try {
       final orders = await state.dispatchActiveOrders();
-      final rider = await state.dispatchRider();
+      final riders = await state.dispatchRiders();
       if (!mounted) return;
       setState(() {
         _orders = orders;
-        _rider = rider;
+        _riders = riders;
+        _rider = riders.isEmpty ? null : riders.first;
         _loading = false;
         _error = null;
       });
@@ -271,9 +273,12 @@ class _DispatchScreenState extends State<DispatchScreen> {
 
   Future<void> _assignRider(Order order) async {
     final state = GazScope.of(context);
-    final rider = _rider;
+    final rider = await _chooseRider(state);
     if (rider == null) return;
-    setState(() => _busy = true);
+    setState(() {
+      _rider = rider;
+      _busy = true;
+    });
     try {
       final updated = await state.dispatchAssignRider(order, rider);
       if (!mounted) return;
@@ -287,6 +292,59 @@ class _DispatchScreenState extends State<DispatchScreen> {
       setState(() => _busy = false);
       _snack(state.t.dispatchUpdateFailed);
     }
+  }
+
+  /// One rider assigns directly; several open a picker so dispatch is not
+  /// limited to the first row in the table.
+  Future<Rider?> _chooseRider(AppState state) async {
+    if (_riders.isEmpty) {
+      _snack(state.t.dispatchNoRiders);
+      return null;
+    }
+    if (_riders.length == 1) return _riders.first;
+    return showModalBottomSheet<Rider>(
+      context: context,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+              child: Text(state.t.dispatchChooseRider, style: AppText.sectionTitle),
+            ),
+            for (final rider in _riders)
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: AppColors.flameSoft,
+                  child: Text(
+                    rider.initials,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.flame,
+                    ),
+                  ),
+                ),
+                title: Text(
+                  rider.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  '${rider.bikePlate} · ${rider.isOnline ? state.t.dispatchRiderOnline : state.t.dispatchRiderOffline}',
+                  style: AppText.label,
+                ),
+                onTap: () => Navigator.of(sheetContext).pop(rider),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _simulateGps(Order order) async {
@@ -386,8 +444,10 @@ class _DispatchScreenState extends State<DispatchScreen> {
                     _RiderCard(
                       strings: t,
                       rider: _rider,
+                      riders: _riders,
                       busy: _busy,
                       onToggleOnline: _toggleOnline,
+                      onSelect: (rider) => setState(() => _rider = rider),
                     ),
                     const SizedBox(height: 18),
                     Row(
@@ -520,14 +580,18 @@ class _RiderCard extends StatelessWidget {
   const _RiderCard({
     required this.strings,
     required this.rider,
+    required this.riders,
     required this.busy,
     required this.onToggleOnline,
+    required this.onSelect,
   });
 
   final GazStrings strings;
   final Rider? rider;
+  final List<Rider> riders;
   final bool busy;
   final VoidCallback onToggleOnline;
+  final ValueChanged<Rider> onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -649,6 +713,48 @@ class _RiderCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (riders.length > 1) ...[
+            const SizedBox(height: 12),
+            Text(
+              strings.dispatchRiders,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFFB6BCC5),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final option in riders)
+                  GestureDetector(
+                    onTap: busy ? null : () => onSelect(option),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: option.id == assigned?.id
+                            ? AppColors.flame
+                            : Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        option.name,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -719,7 +825,8 @@ class _DispatchOrderCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '${order.itemLabel} · ${order.zoneName}',
+            '${order.hasGas ? order.itemLabel : strings.extrasOnly} · '
+            '${order.zoneName}',
             style: AppText.label.copyWith(color: AppColors.ink),
           ),
           const SizedBox(height: 3),

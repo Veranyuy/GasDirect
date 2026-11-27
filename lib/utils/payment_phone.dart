@@ -17,6 +17,12 @@ class PaymentPhone {
     return digits;
   }
 
+  /// Any Cameroonian mobile number, used for the cash contact field.
+  static bool isCameroonNumber(String raw) {
+    final digits = normalize(raw);
+    return digits.length == 9 && digits.startsWith('6');
+  }
+
   static bool isValid(String raw, PaymentMethod method) {
     if (!method.isMobileMoney) return true;
     final digits = normalize(raw);

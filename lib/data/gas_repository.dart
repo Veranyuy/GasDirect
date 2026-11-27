@@ -2,6 +2,7 @@ import '../models/delivery_zone.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
 import '../models/shop_item.dart';
+import '../utils/payment_phone.dart';
 
 /// Data boundary for the app. Swap [MockGasRepository] for a Supabase-backed
 /// implementation (tables: gas_products, delivery_zones, riders, orders)
@@ -17,6 +18,14 @@ abstract class GasRepository {
   Future<List<ShopItem>> fetchShopItems();
 
   Future<Order> createOrder(Order draft);
+
+  /// Recovers an order after a reinstall using the short code and the phone
+  /// stored on it. Returns null on a mismatch or when unsupported.
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async =>
+      null;
 }
 
 /// Release fallback when Supabase could not be reached at startup.
@@ -42,6 +51,13 @@ class UnavailableGasRepository implements GasRepository {
 
   @override
   Future<Order> createOrder(Order draft) async => _offline();
+
+  @override
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async =>
+      _offline();
 }
 
 class MockGasRepository implements GasRepository {
@@ -61,4 +77,21 @@ class MockGasRepository implements GasRepository {
 
   @override
   Future<Order> createOrder(Order draft) async => draft;
+
+  @override
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async {
+    final normalized = PaymentPhone.normalize(phone);
+    if (normalized.length != 9) return null;
+    final wanted = code.trim().toUpperCase();
+    for (final order in demoOrders) {
+      if (order.code.toUpperCase() != wanted) continue;
+      if (PaymentPhone.normalize(order.customerPhone) == normalized) {
+        return order;
+      }
+    }
+    return null;
+  }
 }

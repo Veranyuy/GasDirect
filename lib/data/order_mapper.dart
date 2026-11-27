@@ -6,17 +6,22 @@ import '../models/payment_status.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
 
-/// Joined select used by the customer list and the dispatch console.
+/// Customer select: the riders table is private, so the rider is loaded
+/// separately through `guest_order_rider` / `dispatchOrderSelect`.
 const String orderSelect =
-    '*, product:gas_products(brand, weight_kg, refill_price_fcfa), '
-    'rider:riders(*)';
+    '*, product:gas_products(brand, weight_kg, refill_price_fcfa)';
+
+/// Dispatch select, valid only with a `x-dispatch-token` session.
+const String dispatchOrderSelect = '$orderSelect, rider:riders(*)';
 
 Order orderFromRow(Map<String, dynamic> row) {
   final product = row['product'] as Map<String, dynamic>?;
   final rider = row['rider'] as Map<String, dynamic>?;
   final quantity = (row['quantity'] as num?)?.toInt() ?? 1;
+  // Accessories-only rows have quantity 0 and no product refill price.
+  final divisor = quantity > 0 ? quantity : 1;
   final unitPrice = (product?['refill_price_fcfa'] as num?)?.toInt() ??
-      (((row['subtotal_fcfa'] as num?)?.toInt() ?? 0) ~/ quantity);
+      (((row['subtotal_fcfa'] as num?)?.toInt() ?? 0) ~/ divisor);
   final neighborhood = (row['neighborhood'] as String? ?? '').trim();
 
   return Order(
@@ -35,6 +40,7 @@ Order orderFromRow(Map<String, dynamic> row) {
     status: OrderStatus.fromId(row['order_status'] as String?),
     paymentStatus: PaymentStatus.fromId(row['payment_status'] as String?),
     customerPhone: row['customer_phone'] as String? ?? '',
+    riderId: row['rider_id'] as String?,
     createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
         DateTime.now(),
     rider: rider == null ? null : Rider.fromJson(rider),
@@ -43,6 +49,18 @@ Order orderFromRow(Map<String, dynamic> row) {
 }
 
 Rider riderFromRow(Map<String, dynamic> row) => Rider.fromJson(row);
+
+/// Safe rider row returned by `guest_order_rider` (no phone number).
+Rider riderFromOrderRpc(Map<String, dynamic> row, String riderId) => Rider(
+      id: riderId,
+      name: (row['rider_name'] ?? row['name']) as String? ?? 'Rider',
+      bikePlate: row['bike_plate'] as String? ?? '—',
+      phone: '',
+      rating: (row['rating'] as num?)?.toDouble() ?? 4.9,
+      latitude: (row['latitude'] as num?)?.toDouble() ?? 4.152,
+      longitude: (row['longitude'] as num?)?.toDouble() ?? 9.296,
+      isOnline: row['is_online'] as bool? ?? true,
+    );
 
 /// Rider block embedded in an `order_changed` broadcast.
 Rider? riderFromBroadcast(Object? payload) {

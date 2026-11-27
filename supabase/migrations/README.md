@@ -2,12 +2,30 @@
 
 `20261127000000_gazdirect_baseline.sql` is a full snapshot of the live project
 `yqbamwkshtofusdnsowy` (eu-central-1) taken on 2026-11-27. A fresh project
-should be bootstrapped with this one file; it creates the launch catalogue,
-order/payment guards, dispatch auth, RLS policies and the realtime fan-out.
+should be bootstrapped with this file followed by the hardening migrations
+below; together they create the launch catalogue, order/payment guards,
+dispatch auth, RLS policies, realtime fan-out and the guest recovery RPCs.
 
 ```sh
 supabase link --project-ref <new-project-ref>
 supabase db push
+```
+
+After the baseline, the launch-hardening migrations apply in order:
+
+| version | change |
+| --- | --- |
+| 20261127003416 | `orders_guard_insert` requires a Buea/Limbe city + neighbourhood match and copies the zone fee (no zero-fee bypass) |
+| 20261127003423 | `riders` is dispatch-only; `guest_order_rider` returns the assigned rider's safe fields; broadcasts omit rider phone |
+| 20261127003432 | `lookup_guest_order` recovery by code + phone, rebinding, per-IP rate limit |
+| 20261127003738 | recovered orders include the product snapshot (real brand/price in the list) |
+
+Run the transactional checks after a fresh deploy:
+
+```sh
+psql "$SUPABASE_DB_URL" -f supabase/tests/orders_zone_guard.sql
+psql "$SUPABASE_DB_URL" -f supabase/tests/rider_privacy.sql
+psql "$SUPABASE_DB_URL" -f supabase/tests/order_recovery.sql
 ```
 
 The two Edge Functions live in `../functions/`:

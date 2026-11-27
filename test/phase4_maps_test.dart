@@ -67,6 +67,13 @@ class _Repo implements GasRepository {
     _orders = [draft, ..._orders];
     return draft;
   }
+
+  @override
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async =>
+      null;
 }
 
 class _OfflineRepo extends _Repo {

@@ -78,6 +78,7 @@ class Order {
     required this.createdAt,
     this.paymentStatus = PaymentStatus.pending,
     this.customerPhone = '',
+    this.riderId,
     this.rider,
     this.accessories = const [],
   });
@@ -100,8 +101,12 @@ class Order {
   /// Server-owned payment state (`orders.payment_status`).
   final PaymentStatus paymentStatus;
 
-  /// Wallet number used for mobile money, empty for cash.
+  /// Contact/wallet number used for delivery and order recovery.
   final String customerPhone;
+
+  /// `orders.rider_id`; kept even when the rider payload is fetched through
+  /// the privacy-safe RPC instead of an embedded join.
+  final String? riderId;
   final Rider? rider;
 
   /// Shop extras delivered with this order, priced by the server on insert.
@@ -152,6 +157,7 @@ class Order {
         createdAt: createdAt,
         paymentStatus: paymentStatus ?? this.paymentStatus,
         customerPhone: customerPhone,
+        riderId: riderId,
         rider: rider ?? this.rider,
         accessories: accessories,
       );
@@ -171,7 +177,7 @@ class Order {
         'customer_phone': customerPhone,
         'status': status.id,
         'created_at': createdAt.toIso8601String(),
-        'rider_id': rider?.id,
+        'rider_id': riderId ?? rider?.id,
         'accessory_items': [
           for (final line in accessories) line.toSnapshot(),
         ],
@@ -193,6 +199,7 @@ class Order {
         status: OrderStatus.fromId(json['status'] as String?),
         paymentStatus: PaymentStatus.fromId(json['payment_status'] as String?),
         customerPhone: json['customer_phone'] as String? ?? '',
+        riderId: json['rider_id'] as String?,
         createdAt:
             DateTime.tryParse(json['created_at'] as String? ?? '') ??
                 DateTime.now(),

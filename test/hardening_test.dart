@@ -57,6 +57,13 @@ class _Repo implements GasRepository {
     if (delay != null) await Future<void>.delayed(delay);
     return draft;
   }
+
+  @override
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async =>
+      null;
 }
 
 Future<void> _pumpAt(

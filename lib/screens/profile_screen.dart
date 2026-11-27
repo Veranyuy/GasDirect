@@ -3,14 +3,30 @@ import 'package:flutter/material.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
+import '../utils/payment_phone.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
+
+  Future<void> _edit(BuildContext context) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _EditProfileDialog(),
+    );
+    if (saved == true && context.mounted) {
+      final t = GazScope.of(context).t;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(t.profileSaved)));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = GazScope.of(context);
     final t = state.t;
+    final name = state.customerName;
+    final phone = state.paymentPhone;
 
     return SafeArea(
       bottom: false,
@@ -37,9 +53,9 @@ class ProfileScreen extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: const Text(
-                    'AT',
-                    style: TextStyle(
+                  child: Text(
+                    _initials(name),
+                    style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w800,
                       color: AppColors.flame,
@@ -47,21 +63,38 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 14),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Achu Tabi',
+                        name.isEmpty ? t.addName : name,
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                          color: name.isEmpty
+                              ? AppColors.inkMuted
+                              : AppColors.ink,
                         ),
                       ),
-                      SizedBox(height: 2),
-                      Text('+237 6 77 12 34 56', style: AppText.label),
+                      const SizedBox(height: 2),
+                      Text(
+                        phone.isEmpty
+                            ? t.addPhone
+                            : '+237 ${PaymentPhone.pretty(phone)}',
+                        style: AppText.label,
+                      ),
                     ],
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('edit-profile'),
+                  onPressed: () => _edit(context),
+                  tooltip: t.editProfile,
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    size: 19,
+                    color: AppColors.inkMuted,
                   ),
                 ),
               ],
@@ -110,28 +143,166 @@ class ProfileScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(t.lifetimeRefills, style: AppText.label),
+                      Text(t.profileOrders, style: AppText.label),
                       const SizedBox(height: 4),
                       Text(
-                        t.cylinders(12),
+                        '${state.ordersCount}',
                         style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
                           color: AppColors.ink,
                         ),
                       ),
                     ],
                   ),
                 ),
-                Text(
-                  fcfa(94800),
-                  style: AppText.price.copyWith(fontSize: 13.5),
+                Container(
+                  width: 1,
+                  height: 34,
+                  color: AppColors.line,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.profileTotal, style: AppText.label),
+                      const SizedBox(height: 4),
+                      Text(
+                        fcfa(state.ordersTotalFcfa),
+                        style: AppText.price.copyWith(fontSize: 16),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  static String _initials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return '?';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts.first.substring(0, 1) + parts[1].substring(0, 1))
+        .toUpperCase();
+  }
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  const _EditProfileDialog();
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  final TextEditingController _name = TextEditingController();
+  final TextEditingController _phone = TextEditingController();
+  bool _ready = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ready) return;
+    _ready = true;
+    final state = GazScope.of(context);
+    _name.text = state.customerName;
+    _phone.text = PaymentPhone.pretty(state.paymentPhone);
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final state = GazScope.of(context);
+    final digits = PaymentPhone.normalize(_phone.text);
+    if (digits.isNotEmpty && !PaymentPhone.isCameroonNumber(digits)) {
+      setState(() => _error = state.t.profileInvalidPhone);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    await state.updateCustomerName(_name.text);
+    await state.updateCustomerPhone(digits);
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GazScope.of(context).t;
+
+    return AlertDialog(
+      backgroundColor: AppColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Text(t.editProfile),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('profile-name'),
+            controller: _name,
+            textCapitalization: TextCapitalization.words,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+            decoration: InputDecoration(
+              labelText: t.profileName,
+              hintText: t.profileNameHint,
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('profile-phone'),
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+            decoration: InputDecoration(
+              labelText: t.profilePhone,
+              hintText: t.profilePhoneHint,
+              errorText: _error,
+              isDense: true,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: Text(
+            t.dispatchCancel,
+            style: const TextStyle(color: AppColors.inkMuted),
+          ),
+        ),
+        FilledButton(
+          key: const ValueKey('save-profile'),
+          onPressed: _saving ? null : _save,
+          style: FilledButton.styleFrom(backgroundColor: AppColors.ink),
+          child: Text(t.saveProfile),
+        ),
+      ],
     );
   }
 }

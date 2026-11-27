@@ -164,6 +164,15 @@ class GazStrings {
         'The number linked to your wallet',
         'Le numéro lié à votre portefeuille',
       );
+  String get contactPhone => _s('Contact number', 'Numéro de contact');
+  String get contactPhoneHelper => _s(
+        'Used for delivery updates and order recovery',
+        'Utilisé pour les nouvelles de livraison et retrouver la commande',
+      );
+  String get contactPhoneInvalid => _s(
+        'Enter a valid Cameroon mobile number (9 digits).',
+        'Saisissez un numéro mobile camerounais valide (9 chiffres).',
+      );
   String paymentPhoneInvalid(PaymentMethod method) =>
       method == PaymentMethod.mtnMomo
           ? _s(
@@ -356,6 +365,33 @@ class GazStrings {
         'Aucune commande — votre premier remplissage est à un clic.',
       );
   String get trackOrder => _s('Track order', 'Suivre la commande');
+  String get recoverOrder =>
+      _s('Recover an order', 'Retrouver une commande');
+  String get recoverShort => _s('Recover', 'Retrouver');
+  String get recoverOrderBody => _s(
+        'New phone or reinstalled? Enter the order code and the number used for delivery.',
+        'Nouveau téléphone ou réinstallation ? Saisissez le code de la commande et le numéro utilisé pour la livraison.',
+      );
+  String get orderCode => _s('Order code', 'Code de commande');
+  String get orderCodeHint => 'GD-XXXXXX';
+  String get recoveryPhone =>
+      _s('Phone on the order', 'Numéro sur la commande');
+  String get recoverAction =>
+      _s('Find my order', 'Retrouver ma commande');
+  String get recoveryInvalid => _s(
+        'Enter the 6-character code and a 9-digit phone number.',
+        'Saisissez le code à 6 caractères et un numéro à 9 chiffres.',
+      );
+  String get recoveryNotFound => _s(
+        'No order matches that code and phone. Check both and try again.',
+        'Aucune commande ne correspond à ce code et ce numéro. Vérifiez et réessayez.',
+      );
+  String get recoveryFailed => _s(
+        'Could not recover the order — check your connection.',
+        'Impossible de retrouver la commande — vérifiez votre connexion.',
+      );
+  String orderRecovered(String code) =>
+      _s('Order $code recovered', 'Commande $code retrouvée');
 
   // Dispatch (ops / rider) ------------------------------------------------
   String get dispatchTitle => _s('Rider Dispatch', 'Répartition livreurs');
@@ -400,12 +436,32 @@ class GazStrings {
   String get dispatchLive => _s('Ops live', 'Ops en direct');
   String get dispatchNoRider =>
       _s('No rider assigned yet', 'Aucun livreur assigné');
+  String get dispatchRiders => _s('Riders on shift', 'Livreurs de service');
+  String get dispatchChooseRider =>
+      _s('Choose a rider', 'Choisir un livreur');
+  String get dispatchNoRiders =>
+      _s('No riders available', 'Aucun livreur disponible');
 
   // Navigation / profile --------------------------------------------------
   String get navHome => _s('Home', 'Accueil');
   String get navOrders => _s('Orders', 'Commandes');
   String get navProfile => _s('Profile', 'Profil');
   String get profileTitle => _s('Profile', 'Profil');
+  String get editProfile => _s('Edit profile', 'Modifier le profil');
+  String get profileName => _s('Name', 'Nom');
+  String get profilePhone => _s('Phone', 'Téléphone');
+  String get profileNameHint => _s('Your name', 'Votre nom');
+  String get profilePhoneHint => '6 XX XX XX XX';
+  String get addName => _s('Add your name', 'Ajoutez votre nom');
+  String get addPhone => _s('Add your phone', 'Ajoutez votre numéro');
+  String get saveProfile => _s('Save', 'Enregistrer');
+  String get profileInvalidPhone => _s(
+        'Enter a valid 9-digit Cameroon number.',
+        'Saisissez un numéro camerounais à 9 chiffres.',
+      );
+  String get profileSaved => _s('Profile updated', 'Profil mis à jour');
+  String get profileOrders => _s('Orders placed', 'Commandes passées');
+  String get profileTotal => _s('Total value', 'Valeur totale');
   String get defaultPin =>
       _s('Default delivery pin', 'Point de livraison par défaut');
   String get lifetimeRefills =>

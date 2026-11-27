@@ -104,7 +104,9 @@ Map<String, dynamic> broadcastPayload(Map<String, dynamic> message) {
 /// rows are protected by an `x-guest-id` header policy that Realtime's RLS
 /// check cannot see. The `orders_broadcast` / `riders_broadcast` triggers
 /// therefore fan the same changes out to capability topics:
-/// `order:<uuid>`, `rider:<uuid>` and `dispatch`.
+/// `order:<uuid>`, `rider:<uuid>` and `dispatch`. Riders are dispatch-only in
+/// the database; the order payload carries the same safe fields returned by
+/// `guest_order_rider` and deliberately omits the rider's phone number.
 class SupabaseOrderFeed implements OrderFeed {
   SupabaseOrderFeed({SupabaseClient? client})
       : _client = client ?? Supabase.instance.client;

@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/order_refresh.dart';
 import '../widgets/payment_badge.dart';
+import '../widgets/recover_order_sheet.dart';
 import 'tracking_screen.dart';
 
 class OrdersScreen extends StatelessWidget {
@@ -22,8 +23,26 @@ class OrdersScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
-            child: Text(t.myOrders, style: AppText.screenTitle),
+            padding: const EdgeInsets.fromLTRB(16, 18, 8, 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(t.myOrders, style: AppText.screenTitle),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('recover-order'),
+                  onPressed: () => showRecoverOrderSheet(context),
+                  icon: const Icon(Icons.manage_search_rounded, size: 18),
+                  label: Text(
+                    t.recoverShort,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.flame,
+                  ),
+                ),
+              ],
+            ),
           ),
           Expanded(
             child: state.orders.isEmpty

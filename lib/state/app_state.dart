@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../config/launch_flags.dart';
 
+import '../data/customer_profile.dart';
 import '../data/dispatch_service.dart';
 import '../data/gas_repository.dart';
 import '../data/offline_cache.dart';
@@ -99,6 +100,9 @@ class AppState extends ChangeNotifier {
   /// Number typed at checkout; persisted once an order is placed.
   String _paymentPhone = '';
 
+  /// Editable display name for the profile tab.
+  String _customerName = '';
+
   String _landmark = kDefaultLandmark;
   double _latitude = kDefaultLatitude;
   double _longitude = kDefaultLongitude;
@@ -142,11 +146,18 @@ class AppState extends ChangeNotifier {
   int get quantity => _quantity;
   PaymentMethod get paymentMethod => _paymentMethod;
   String get paymentPhone => _paymentPhone;
+  String get customerName => _customerName;
   String get landmark => _landmark;
   double get latitude => _latitude;
   double get longitude => _longitude;
   String get zoneName => _zoneName;
   Order? get activeOrder => _activeOrder;
+
+  /// Real figures for the profile card, from the orders loaded for this guest.
+  int get ordersCount => _orders.length;
+  int get ordersTotalFcfa => _orders
+      .where((order) => order.status != OrderStatus.cancelled)
+      .fold(0, (sum, order) => sum + order.totalFcfa);
 
   /// Last dispatch PIN failure: `invalid`, `locked` or `offline`.
   String? get dispatchError => _dispatchError;
@@ -214,6 +225,7 @@ class AppState extends ChangeNotifier {
   /// when the link is down.
   Future<void> load() async {
     _paymentPhone = await PaymentPrefs.load();
+    _customerName = await CustomerProfile.loadName();
     _loading = true;
     notifyListeners();
     try {
@@ -297,6 +309,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> updateCustomerName(String value) async {
+    final next = value.trim();
+    if (_customerName == next) return;
+    _customerName = next;
+    await CustomerProfile.saveName(next);
+    notifyListeners();
+  }
+
+  Future<void> updateCustomerPhone(String value) async {
+    final next = PaymentPhone.normalize(value);
+    _paymentPhone = next;
+    await PaymentPrefs.save(next);
+    notifyListeners();
+  }
+
   void updateLandmark(String value) {
     _landmark = value;
     notifyListeners();
@@ -334,9 +361,8 @@ class AppState extends ChangeNotifier {
       status: OrderStatus.confirmed,
       createdAt: DateTime.now(),
       accessories: cartLines,
-      customerPhone: _paymentMethod.isMobileMoney
-          ? PaymentPhone.normalize(_paymentPhone)
-          : '',
+      // Stored for cash too, so the order can be recovered after a reinstall.
+      customerPhone: PaymentPhone.normalize(_paymentPhone),
     );
   }
 
@@ -351,7 +377,7 @@ class AppState extends ChangeNotifier {
     // The extras were bought with this order; start the next one empty.
     _cart.clear();
     _accessoriesOnly = false;
-    if (saved.paymentMethod.isMobileMoney) {
+    if (_paymentPhone.isNotEmpty) {
       _paymentPhone = PaymentPhone.normalize(_paymentPhone);
       await PaymentPrefs.save(_paymentPhone);
     }
@@ -458,6 +484,31 @@ class AppState extends ChangeNotifier {
   /// Re-reads the order snapshot after a missed realtime frame, a tab switch
   /// or a reconnect. Returns false so screens can offer a retry when the
   /// network is still down.
+  /// Recovers an order from its short code and the phone stored on it; the
+  /// server rebinds it to this install's guest id before returning it.
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async {
+    final recovered = await _bounded(
+      _repository.recoverOrder(code: code, phone: phone),
+    );
+    if (recovered == null) return null;
+    final next = List.of(_orders);
+    final index = next.indexWhere((order) => order.id == recovered.id);
+    if (index >= 0) {
+      next[index] = recovered;
+    } else {
+      next.insert(0, recovered);
+    }
+    _orders = next;
+    _offline = false;
+    _adoptActiveOrder();
+    if (!_demoMode) await _saveCache();
+    notifyListeners();
+    return recovered;
+  }
+
   Future<bool> refreshOrders() async {
     try {
       _orders = await _bounded(_repository.fetchOrders());
@@ -635,6 +686,8 @@ class AppState extends ChangeNotifier {
       _bounded(_dispatch.activeOrders());
 
   Future<Rider> dispatchRider() => _bounded(_dispatch.rider());
+
+  Future<List<Rider>> dispatchRiders() => _bounded(_dispatch.riders());
 
   Future<Order> dispatchAdvance(Order order) async {
     final next = order.status.next;

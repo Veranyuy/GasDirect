@@ -60,7 +60,48 @@ class SupabaseGasRepository implements GasRepository {
         .eq('guest_id', guestId)
         .order('created_at', ascending: false)
         .limit(50);
-    return [for (final row in rows) orderFromRow(row)];
+    final orders = [for (final row in rows) orderFromRow(row)];
+    return [for (final order in orders) await _hydrateRider(order)];
+  }
+
+  /// The riders table is dispatch-only; guests read the assigned rider's safe
+  /// fields through `guest_order_rider` (name, plate, rating, live GPS).
+  Future<Order> _hydrateRider(Order order) async {
+    final riderId = order.riderId;
+    if (riderId == null || order.rider != null || !order.status.isActive) {
+      return order;
+    }
+    try {
+      final result = await _client.rpc(
+        'guest_order_rider',
+        params: {'p_order_id': order.id},
+      );
+      if (result is! List || result.isEmpty) return order;
+      final row = result.first;
+      if (row is! Map) return order;
+      return order.copyWith(
+        rider: riderFromOrderRpc(
+          Map<String, dynamic>.from(row),
+          riderId,
+        ),
+      );
+    } catch (error) {
+      debugPrint('GazDirect: rider lookup failed ($error)');
+      return order;
+    }
+  }
+
+  @override
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async {
+    final result = await _client.rpc(
+      'lookup_guest_order',
+      params: {'p_order_code': code, 'p_phone': phone},
+    );
+    if (result is! Map) return null;
+    return _hydrateRider(orderFromRow(Map<String, dynamic>.from(result)));
   }
 
   @override

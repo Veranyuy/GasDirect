@@ -28,6 +28,10 @@ abstract class DispatchGateway {
 
   Future<Rider> rider();
 
+  /// Every rider on shift, so dispatch can choose instead of being limited
+  /// to the first row.
+  Future<List<Rider>> riders() async => [await rider()];
+
   Future<Order> updateStatus(Order order, OrderStatus status);
 
   Future<Order> assignRider(Order order, Rider rider);
@@ -90,7 +94,7 @@ class SupabaseDispatchGateway implements DispatchGateway {
   Future<List<Order>> activeOrders() async {
     final rows = await _db
         .from('orders')
-        .select(orderSelect)
+        .select(dispatchOrderSelect)
         .inFilter('order_status', const [
           'pending',
           'confirming',
@@ -107,13 +111,18 @@ class SupabaseDispatchGateway implements DispatchGateway {
 
   @override
   Future<Rider> rider() async {
-    final row = await _db
+    final riders = await this.riders();
+    if (riders.isEmpty) throw StateError('No riders on shift');
+    return riders.first;
+  }
+
+  @override
+  Future<List<Rider>> riders() async {
+    final rows = await _db
         .from('riders')
         .select()
-        .order('full_name', ascending: true)
-        .limit(1)
-        .single();
-    return riderFromRow(row);
+        .order('full_name', ascending: true);
+    return [for (final row in rows) riderFromRow(row)];
   }
 
   @override
@@ -122,7 +131,7 @@ class SupabaseDispatchGateway implements DispatchGateway {
         .from('orders')
         .update({'order_status': status.id})
         .eq('id', order.id)
-        .select(orderSelect)
+        .select(dispatchOrderSelect)
         .single();
     return orderFromRow(row);
   }
@@ -133,7 +142,7 @@ class SupabaseDispatchGateway implements DispatchGateway {
         .from('orders')
         .update({'rider_id': rider.id})
         .eq('id', order.id)
-        .select(orderSelect)
+        .select(dispatchOrderSelect)
         .single();
     return orderFromRow(row);
   }
@@ -181,6 +190,9 @@ class UnavailableDispatchGateway implements DispatchGateway {
   Future<Rider> rider() async => throw StateError('GazDirect is offline');
 
   @override
+  Future<List<Rider>> riders() async => throw StateError('GazDirect is offline');
+
+  @override
   Future<Order> updateStatus(Order order, OrderStatus status) async =>
       throw StateError('GazDirect is offline');
 
@@ -203,12 +215,15 @@ class MockDispatchGateway implements DispatchGateway {
   MockDispatchGateway({
     List<Order>? orders,
     Rider initialRider = demoRider,
+    List<Rider>? riders,
     this.pin = '2370',
   })  : _orders = List.of(orders ?? const <Order>[]),
-        _rider = initialRider;
+        _riders = List.of(riders ?? [initialRider]),
+        _rider = riders != null && riders.isNotEmpty ? riders.first : initialRider;
 
   final String pin;
   final List<Order> _orders;
+  final List<Rider> _riders;
   Rider _rider;
   bool _signedIn = false;
 
@@ -235,6 +250,9 @@ class MockDispatchGateway implements DispatchGateway {
 
   @override
   Future<Rider> rider() async => _rider;
+
+  @override
+  Future<List<Rider>> riders() async => List.of(_riders);
 
   @override
   Future<Order> updateStatus(Order order, OrderStatus status) async {

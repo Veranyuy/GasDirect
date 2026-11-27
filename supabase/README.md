@@ -4,8 +4,21 @@
   the baseline; see `migrations/README.md` for the remote history.
 - `functions/` — `initiate-payment` (sandbox by default, live when provider
   secrets exist) and `payment-webhook` (HMAC-verified provider callback).
-- `tests/accessory_stock.sql` — transactional stock race/restock check; safe to
-  run against the live project because it rolls back.
+- `tests/` — transactional checks (stock race, service-area/fee guard, rider
+  privacy, order recovery); safe to run against the live project because they
+  all roll back.
+
+## Guest-facing RPCs
+
+- `guest_order_rider(p_order_id)` — the assigned rider's name, plate, rating
+  and live coordinates for an order owned by the caller's `x-guest-id` (or for
+  a valid `x-dispatch-token`). Never returns phone numbers.
+- `lookup_guest_order(p_order_code, p_phone)` — recovers an order from its
+  `GD-XXXXXX` code plus the phone stored on it, rebinds it to the caller's
+  guest id, and rate-limits failures per IP.
+
+The `riders` table is readable only by a dispatch session; the public order
+broadcast intentionally omits the rider's phone.
 
 ## Environment
 

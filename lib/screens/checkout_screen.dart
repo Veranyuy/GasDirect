@@ -23,6 +23,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _placing = false;
   bool _phoneReady = false;
   String? _phoneError;
+  String? _orderError;
 
   /// Rebuilds the slide control after a rejected attempt so it can be retried.
   int _slideAttempt = 0;
@@ -47,11 +48,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final state = GazScope.of(context);
     final t = state.t;
 
-    // Mobile money needs a valid Cameroon wallet number before we order.
+    // Mobile money needs a valid wallet number; cash keeps the phone optional
+    // but validates it when one is typed, because recovery matches on it.
     if (state.paymentMethod.isMobileMoney &&
         !PaymentPhone.isValid(_phone.text, state.paymentMethod)) {
       setState(() {
         _phoneError = t.paymentPhoneInvalid(state.paymentMethod);
+        _slideAttempt++;
+      });
+      return;
+    }
+    if (!state.paymentMethod.isMobileMoney &&
+        _phone.text.trim().isNotEmpty &&
+        !PaymentPhone.isCameroonNumber(_phone.text)) {
+      setState(() {
+        _phoneError = t.contactPhoneInvalid;
         _slideAttempt++;
       });
       return;
@@ -61,6 +72,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     setState(() {
       _placing = true;
       _phoneError = null;
+      _orderError = null;
     });
 
     try {
@@ -82,7 +94,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final soldOut =
           error.toString().toLowerCase().contains('insufficient stock');
       setState(
-        () => _phoneError = soldOut ? t.checkoutOutOfStock : t.checkoutFailed,
+        () => _orderError = soldOut ? t.checkoutOutOfStock : t.checkoutFailed,
       );
     } finally {
       if (mounted) {
@@ -172,6 +184,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       helper: t.paymentPhoneHelper,
                       hint: t.paymentPhoneHint,
                       error: _phoneError,
+                      fieldKey: 'payment-phone',
+                      onChanged: (value) {
+                        state.setPaymentPhone(value);
+                        if (_phoneError != null) {
+                          setState(() => _phoneError = null);
+                        }
+                      },
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 2),
+                    _PhoneField(
+                      controller: _phone,
+                      label: t.contactPhone,
+                      helper: t.contactPhoneHelper,
+                      hint: t.paymentPhoneHint,
+                      error: _phoneError,
+                      fieldKey: 'contact-phone',
                       onChanged: (value) {
                         state.setPaymentPhone(value);
                         if (_phoneError != null) {
@@ -204,14 +233,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           state.selectedProduct.sizeLabel,
                         ),
                       ),
-                    // Cash orders have no phone field, so a failed placement
-                    // still needs a visible message here.
-                    if (_phoneError != null &&
-                        !state.paymentMethod.isMobileMoney) ...[
+                    // Placement failures (e.g. the last unit sold out) sit
+                    // next to the slide control.
+                    if (_orderError != null) ...[
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
-                          _phoneError!,
+                          _orderError!,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 12,
@@ -537,6 +565,7 @@ class _PhoneField extends StatelessWidget {
     required this.hint,
     required this.error,
     required this.onChanged,
+    this.fieldKey = 'payment-phone',
   });
 
   final TextEditingController controller;
@@ -545,6 +574,7 @@ class _PhoneField extends StatelessWidget {
   final String hint;
   final String? error;
   final ValueChanged<String> onChanged;
+  final String fieldKey;
 
   @override
   Widget build(BuildContext context) {
@@ -565,7 +595,7 @@ class _PhoneField extends StatelessWidget {
           Text(helper, style: AppText.label),
           const SizedBox(height: 8),
           TextField(
-            key: const ValueKey('payment-phone'),
+            key: ValueKey(fieldKey),
             controller: controller,
             keyboardType: TextInputType.phone,
             onChanged: onChanged,

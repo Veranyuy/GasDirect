@@ -34,6 +34,13 @@ class _SnapshotRepo implements GasRepository {
 
   @override
   Future<Order> createOrder(Order draft) async => draft;
+
+  @override
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async =>
+      null;
 }
 
 Order _cachedOrder() => Order(
