@@ -29,19 +29,9 @@ class OfflineSnapshot {
   Map<String, dynamic> toJson() => {
         'products': [for (final product in products) product.toJson()],
         'zones': [for (final zone in zones) zone.toJson()],
-        'shop_items': [
-          for (final item in shopItems)
-            {
-              'id': item.id,
-              'name_en': item.nameEn,
-              'name_fr': item.nameFr,
-              'category': item.category,
-              'price_fcfa': item.priceFcfa,
-              'stock_qty': item.stockQty,
-              'is_available': item.isAvailable,
-              'sort_order': item.sortOrder,
-            },
-        ],
+        // The item's own JSON keeps `image_url` and `category`, so a release
+        // launch offline still shows the right photo and grouping.
+        'shop_items': [for (final item in shopItems) item.toJson()],
         'orders': [for (final order in orders) order.toJson()],
       };
 

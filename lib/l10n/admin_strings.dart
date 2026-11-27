@@ -129,6 +129,47 @@ class AdminStrings {
       _s('Enter a price above 0', 'Saisissez un prix supérieur à 0');
   String get invalidStock =>
       _s('Enter a stock of 0 or more', 'Saisissez un stock de 0 ou plus');
+  String get addShopItem => _s('Add item', 'Ajouter un article');
+  String get newShopItem => _s('New shop item', 'Nouvel article');
+  String get editShopItem => _s('Edit item', 'Modifier l’article');
+  String get nameEnLabel => _s('Name (English)', 'Nom (anglais)');
+  String get nameFrLabel => _s('Name (French)', 'Nom (français)');
+  String get categoryLabel => _s('Category', 'Catégorie');
+  String get itemNameRequired => _s(
+        'Enter a name in both languages.',
+        'Saisissez un nom dans les deux langues.',
+      );
+  String get productImage => _s('Product photo', 'Photo du produit');
+  String get choosePhoto => _s('Choose photo', 'Choisir une photo');
+  String get changePhoto => _s('Change photo', 'Changer la photo');
+  String get uploadingPhoto => _s('Uploading photo…', 'Envoi de la photo…');
+  String get photoSaved => _s('Photo saved', 'Photo enregistrée');
+  String get photoReady => _s('Photo ready', 'Photo prête');
+  String get noPhoto => _s('No photo yet', 'Aucune photo');
+  String get photoFailed => _s(
+        'Photo upload failed — try again',
+        'Envoi de la photo impossible — réessayez',
+      );
+  String get photoUnsupported => _s(
+        'Pick a JPG, PNG or WebP image.',
+        'Choisissez une image JPG, PNG ou WebP.',
+      );
+  String get photoTooLarge => _s(
+        'The photo must be under 5 MB.',
+        'La photo doit faire moins de 5 Mo.',
+      );
+  String get saveItem => _s('Save item', 'Enregistrer l’article');
+  String get itemSaved => _s('Item saved', 'Article enregistré');
+
+  /// Customer-facing category names, reused in the admin dropdown.
+  String shopCategoryLabel(String category) => switch (category) {
+        'gas_accessory' => _s('Gas accessories', 'Accessoires gaz'),
+        'accessories' => _s('Gas parts', 'Pièces gaz'),
+        'kitchen' => _s('Kitchen', 'Cuisine'),
+        'household' => _s('Household', 'Maison'),
+        'auto_part' => _s('Car & auto parts', 'Pièces auto'),
+        _ => _s('Other items', 'Autres articles'),
+      };
 
   // Zones & riders ----------------------------------------------------------
   String get deliveryFee => _s('Delivery fee (FCFA)', 'Frais de livraison (FCFA)');

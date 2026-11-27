@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
 import 'profile_screen.dart';
+import 'usage_survey_screen.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -16,6 +17,8 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   int _index = 0;
   AppState? _state;
+  bool _promptScheduled = false;
+  bool _promptShown = false;
 
   @override
   void initState() {
@@ -26,11 +29,56 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _state = GazScope.of(context);
+    final state = GazScope.of(context);
+    if (!identical(_state, state)) {
+      _state?.removeListener(_onStateChanged);
+      _state = state;
+      state.addListener(_onStateChanged);
+    }
+    _scheduleSurveyPrompt();
+  }
+
+  void _onStateChanged() => _scheduleSurveyPrompt();
+
+  /// Waits for the splash's load to settle before deciding, so a returning
+  /// customer with a saved survey or a skip is never prompted.
+  void _scheduleSurveyPrompt() {
+    if (_promptScheduled || _promptShown) return;
+    final state = _state;
+    if (state == null || !state.hasLoaded || !state.shouldPromptUsageSurvey) {
+      return;
+    }
+    _promptScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _promptScheduled = false;
+      _openSurveyPrompt();
+    });
+  }
+
+  Future<void> _openSurveyPrompt() async {
+    if (!mounted || _promptShown) return;
+    final state = _state;
+    if (state == null || !state.hasLoaded || !state.shouldPromptUsageSurvey) {
+      return;
+    }
+    _promptShown = true;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const UsageSurveyScreen(autoPrompt: true),
+        fullscreenDialog: true,
+      ),
+    );
+    if (!mounted) return;
+    // Dismissing with the system back button counts as a skip too.
+    final current = _state;
+    if (current != null && current.shouldPromptUsageSurvey) {
+      await current.dismissUsageSurveyPrompt();
+    }
   }
 
   @override
   void dispose() {
+    _state?.removeListener(_onStateChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

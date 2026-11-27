@@ -68,6 +68,7 @@ audit only — do not replay them on top of the baseline:
 | 20261126204742 | accessory_stock_decrement |
 | 20261126204820 | accessory_quantity_no_silent_cap |
 | 20261126204924 | accessory_stock_single_authority |
+| 20261127140000 | shop_catalog_images |
 
 The first four (`products_realtime`, `wishlist`, `order_ratings`) belong to the
 earlier storefront this project inherited. They are not part of the GazDirect

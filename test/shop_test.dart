@@ -200,7 +200,14 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
 
-    await _pump(tester, state, const ShopScreen());
+    // Tall enough for every section: the French names wrap more, so the
+    // household header falls below a phone-height viewport.
+    await _pump(
+      tester,
+      state,
+      const ShopScreen(),
+      size: const Size(430, 1600),
+    );
     expect(find.text('Shop & Extras'), findsOneWidget);
     expect(find.text('Gas parts'), findsOneWidget);
     expect(find.text('Kitchen'), findsOneWidget);

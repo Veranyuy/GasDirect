@@ -6,8 +6,10 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../widgets/cylinder_art.dart';
+import '../widgets/estimate_disclaimer.dart';
 import '../widgets/gas_depletion_card.dart';
 import '../widgets/map_backdrop.dart';
+import '../widgets/shop_item_image.dart';
 import 'checkout_screen.dart';
 import '../models/shop_item.dart';
 import 'admin_sign_in_screen.dart';
@@ -126,22 +128,21 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 22),
           ] else ...[
-            // The gauge exists only for customers who opted into the survey;
-            // everyone else keeps the plain reorder card.
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: depletion == null
-                  ? _RunningLowCard(
-                      product: state.selectedProduct,
-                      onReorder: _quickReorder,
-                    )
-                  : GasDepletionCard(
-                      depletion: depletion,
-                      onRecalibrate: _openUsageSurvey,
-                      onRefill: _quickReorder,
-                    ),
-            ),
-            const SizedBox(height: 22),
+            // Only opted-in customers get a card here. A skipped survey leaves
+            // no top slot at all, so the cylinders lead the page.
+            if (depletion != null) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: GasDepletionCard(
+                  depletion: depletion,
+                  onRecalibrate: _openUsageSurvey,
+                  onRefill: _quickReorder,
+                  onShowEstimateInfo: () =>
+                      EstimateDisclaimerSheet.show(context),
+                ),
+              ),
+              const SizedBox(height: 22),
+            ],
             _CylinderCarousel(
               products: state.products,
               selectedId: state.selectedProduct.id,
@@ -448,71 +449,7 @@ class _LanguageToggle extends StatelessWidget {
   }
 }
 
-class _RunningLowCard extends StatelessWidget {
-  const _RunningLowCard({required this.product, required this.onReorder});
-
-  final GasProduct product;
-  final VoidCallback onReorder;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = GazScope.of(context).t;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-      decoration: BoxDecoration(
-        color: AppColors.ink,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            t.runningLow,
-            style: const TextStyle(
-              color: AppColors.white,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            t.reorderLast(lightly(product.sizeLabel), product.brand),
-            style: const TextStyle(
-              color: Color(0xFFB6BCC5),
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: FilledButton(
-              onPressed: onReorder,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.flame,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                minimumSize: const Size(0, 46),
-                textStyle: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              child: Text(t.quickReorder),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String lightly(String value) => value.toLowerCase();
-}
-
-class _CylinderCarousel extends StatelessWidget {
+ class _CylinderCarousel extends StatelessWidget {
   const _CylinderCarousel({
     required this.products,
     required this.selectedId,
@@ -730,11 +667,23 @@ class _ShopShelfCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Text(
-              t.shopItemName(item),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.cardTitle.copyWith(fontSize: 12.5, height: 1.2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ShopItemImage(item: item, size: 38, radius: 9),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    t.shopItemName(item),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.cardTitle.copyWith(
+                      fontSize: 12.5,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 4),

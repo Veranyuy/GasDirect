@@ -1,7 +1,20 @@
 import 'dart:convert';
 
-/// Row shape for the `shop_items` catalogue: gas parts and household extras
-/// sold alongside a refill or on their own.
+/// Categories the shop may use, in the order the storefront lists them.
+const List<String> kShopCategories = [
+  'gas_accessory',
+  'accessories',
+  'kitchen',
+  'household',
+  'auto_part',
+  'general',
+];
+
+/// Public Storage bucket the Admin Panel uploads product photos to.
+const String kShopImagesBucket = 'shop-images';
+
+/// Row shape for the `shop_items` catalogue: gas parts, car parts and household
+/// extras sold alongside a refill or on their own.
 class ShopItem {
   const ShopItem({
     required this.id,
@@ -12,43 +25,74 @@ class ShopItem {
     required this.stockQty,
     required this.isAvailable,
     required this.sortOrder,
+    this.imageUrl,
   });
 
   final String id;
   final String nameEn;
   final String nameFr;
 
-  /// `accessories`, `kitchen` or `household`.
+  /// One of [kShopCategories].
   final String category;
   final int priceFcfa;
   final int stockQty;
   final bool isAvailable;
   final int sortOrder;
 
-  bool get inStock => isAvailable && stockQty > 0;
+  /// Public URL in the `shop-images` bucket; null draws a category tile.
+  final String? imageUrl;
 
-  ShopItem copyWith({int? priceFcfa, int? stockQty, bool? isAvailable}) =>
+  bool get inStock => isAvailable && stockQty > 0;
+  bool get hasImage => (imageUrl ?? '').trim().isNotEmpty;
+
+  ShopItem copyWith({
+    String? nameEn,
+    String? nameFr,
+    String? category,
+    int? priceFcfa,
+    int? stockQty,
+    bool? isAvailable,
+    int? sortOrder,
+    String? imageUrl,
+  }) =>
       ShopItem(
         id: id,
-        nameEn: nameEn,
-        nameFr: nameFr,
-        category: category,
+        nameEn: nameEn ?? this.nameEn,
+        nameFr: nameFr ?? this.nameFr,
+        category: category ?? this.category,
         priceFcfa: priceFcfa ?? this.priceFcfa,
         stockQty: stockQty ?? this.stockQty,
         isAvailable: isAvailable ?? this.isAvailable,
-        sortOrder: sortOrder,
+        sortOrder: sortOrder ?? this.sortOrder,
+        imageUrl: imageUrl ?? this.imageUrl,
       );
 
-  factory ShopItem.fromJson(Map<String, dynamic> json) => ShopItem(
-        id: json['id'] as String,
-        nameEn: json['name_en'] as String? ?? '',
-        nameFr: json['name_fr'] as String? ?? '',
-        category: json['category'] as String? ?? 'accessories',
-        priceFcfa: (json['price_fcfa'] as num?)?.toInt() ?? 0,
-        stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
-        isAvailable: json['is_available'] as bool? ?? false,
-        sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
-      );
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name_en': nameEn,
+        'name_fr': nameFr,
+        'category': category,
+        'price_fcfa': priceFcfa,
+        'stock_qty': stockQty,
+        'is_available': isAvailable,
+        'sort_order': sortOrder,
+        'image_url': imageUrl,
+      };
+
+  factory ShopItem.fromJson(Map<String, dynamic> json) {
+    final image = (json['image_url'] as String?)?.trim() ?? '';
+    return ShopItem(
+      id: json['id'] as String,
+      nameEn: json['name_en'] as String? ?? '',
+      nameFr: json['name_fr'] as String? ?? '',
+      category: json['category'] as String? ?? 'general',
+      priceFcfa: (json['price_fcfa'] as num?)?.toInt() ?? 0,
+      stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
+      isAvailable: json['is_available'] as bool? ?? false,
+      sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+      imageUrl: image.isEmpty ? null : image,
+    );
+  }
 }
 
 /// One server-priced accessory line stored on `orders.accessory_items`.

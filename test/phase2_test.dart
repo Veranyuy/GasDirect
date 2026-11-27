@@ -119,13 +119,12 @@ void main() {
     final state = AppState();
     await _pump(tester, state, const Scaffold(body: HomeScreen()));
 
-    expect(find.text('Running low?'), findsOneWidget);
+    expect(find.text('Running low?'), findsNothing);
+    expect(find.text('Tradex (12.5 KG)'), findsWidgets);
 
     await tester.tap(find.text('FR'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Bientôt à court ?'), findsOneWidget);
-    expect(find.text('Commande rapide'), findsOneWidget);
     expect(find.text('Actions rapides'), findsOneWidget);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(LanguageStore.storageKey), 'fr');
@@ -133,7 +132,7 @@ void main() {
     await tester.tap(find.text('EN'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Running low?'), findsOneWidget);
+    expect(find.text('Running low?'), findsNothing);
     expect(prefs.getString(LanguageStore.storageKey), 'en');
   });
 }

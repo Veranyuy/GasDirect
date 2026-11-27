@@ -341,9 +341,12 @@ class GazStrings {
   String get shopOrderOnly =>
       _s('Order extras only', 'Commander les extras seuls');
   String shopCategory(String category) => switch (category) {
+        'gas_accessory' => _s('Gas accessories', 'Accessoires gaz'),
+        'accessories' => _s('Gas parts', 'Pièces gaz'),
         'kitchen' => _s('Kitchen', 'Cuisine'),
         'household' => _s('Household', 'Maison'),
-        _ => _s('Gas parts', 'Pièces gaz'),
+        'auto_part' => _s('Car & auto parts', 'Pièces auto'),
+        _ => _s('Other items', 'Autres articles'),
       };
   String shopItemName(ShopItem item) => isFrench ? item.nameFr : item.nameEn;
   String accessoryName(AccessoryLine line) =>
@@ -472,8 +475,8 @@ class GazStrings {
       );
   String get surveyTitle => _s('Gas usage setup', 'Réglage de consommation');
   String get surveyIntro => _s(
-        'Four quick answers and GazDirect can estimate what is left in your cylinder. You can change or turn this off anytime.',
-        'Quatre réponses rapides et GazDirect estime ce qu’il reste dans votre bouteille. Modifiable ou désactivable à tout moment.',
+        'Three quick answers and GazDirect can estimate what is left in your cylinder. You can change or turn this off anytime.',
+        'Trois réponses rapides et GazDirect estime ce qu’il reste dans votre bouteille. Modifiable ou désactivable à tout moment.',
       );
   String get surveyCooking =>
       _s('How often do you cook?', 'À quelle fréquence cuisinez-vous ?');
@@ -510,13 +513,30 @@ class GazStrings {
         'Estimated: about $days ${days == 1 ? 'day' : 'days'} of gas left',
         'Estimation : environ $days ${days == 1 ? 'jour' : 'jours'} de gaz restant',
       );
-  String get surveySave =>
-      _s('Save and show my gauge', 'Enregistrer et afficher la jauge');
-  String get surveySkip => _s('Not now', 'Plus tard');
+  String get surveySave => _s('Save & Activate', 'Enregistrer et activer');
+  String get surveySkip => _s('Skip', 'Passer');
   String get surveyTurnOff => _s('Stop tracking', 'Désactiver le suivi');
   String get surveySaved => _s('Gauge updated', 'Jauge mise à jour');
   String get surveyTurnedOff =>
       _s('Smart gas tracking off', 'Suivi intelligent désactivé');
+
+  // Estimation terms ------------------------------------------------------
+  String get estimateDisclaimerTitle =>
+      _s('Estimate only', 'Estimation indicative');
+  String get estimateDisclaimerBody => _s(
+        'The gauge is a guide, not a measurement. It estimates the gas left from the cooking frequency, cylinder size, household size and last refill date you enter. It cannot measure the gas inside your cylinder, so it does not guarantee exact usage or that the gas will finish on the estimated day. Keep a spare when the gauge is low.',
+        'La jauge est un repère, pas une mesure. Elle estime le gaz restant à partir de la fréquence de cuisson, de la taille de la bouteille, du nombre de personnes et de la date du dernier remplissage que vous saisissez. Elle ne peut pas mesurer le gaz contenu dans votre bouteille : elle ne garantit donc ni une consommation exacte ni que le gaz finira le jour estimé. Gardez une réserve lorsque la jauge est basse.',
+      );
+  String get estimateDisclaimerAck => _s(
+        'I understand this is an approximate guide, not an exact measurement.',
+        'Je comprends qu’il s’agit d’une indication approximative et non d’une mesure exacte.',
+      );
+  String get estimateDisclaimerRequired => _s(
+        'Confirm the estimate notice above to save.',
+        'Confirmez l’avis d’estimation ci-dessus pour enregistrer.',
+      );
+  String get estimateDisclaimerReview =>
+      _s('How we estimate', 'Comment nous estimons');
 
   // Navigation / profile --------------------------------------------------
   String get navHome => _s('Home', 'Accueil');

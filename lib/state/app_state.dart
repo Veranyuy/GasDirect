@@ -100,6 +100,13 @@ class AppState extends ChangeNotifier {
   /// Null until the customer opts into the usage survey.
   UsageSurvey? _usageSurvey;
 
+  /// Persisted when the customer skips the first-launch survey or switches it
+  /// off later, so the prompt does not reappear on every launch.
+  bool _usageSurveySkipped = false;
+
+  /// False until [load] settles, so the launch prompt waits for stored answers.
+  bool _hasLoaded = false;
+
   List<GasProduct> _products = const [];
   List<DeliveryZone> _zones = const [];
   List<Order> _orders = const [];
@@ -172,6 +179,12 @@ class AppState extends ChangeNotifier {
   Order? get activeOrder => _activeOrder;
 
   UsageSurvey? get usageSurvey => _usageSurvey;
+  bool get usageSurveySkipped => _usageSurveySkipped;
+  bool get hasLoaded => _hasLoaded;
+
+  /// First launch with neither answers nor a skip on file.
+  bool get shouldPromptUsageSurvey =>
+      _usageSurvey == null && !_usageSurveySkipped;
 
   /// Null when the survey was skipped, which is what keeps the gauge off Home.
   GasDepletion? get gasDepletion {
@@ -297,6 +310,7 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     _paymentPhone = await PaymentPrefs.load();
     _usageSurvey = await UsageSurveyStore.load();
+    _usageSurveySkipped = await UsageSurveyStore.loadSkipped();
     _customerName = await CustomerProfile.loadName();
     _loading = true;
     notifyListeners();
@@ -323,6 +337,7 @@ class AppState extends ChangeNotifier {
       if (!_demoMode) await _restoreCache();
       debugPrint('GazDirect: falling back to saved data ($error)');
     } finally {
+      _hasLoaded = true;
       _loading = false;
       notifyListeners();
     }
@@ -564,16 +579,28 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveUsageSurvey(UsageSurvey survey) async {
     _usageSurvey = survey;
+    _usageSurveySkipped = false;
     notifyListeners();
     await UsageSurveyStore.save(survey);
+    await UsageSurveyStore.clearSkipped();
+  }
+
+  /// Skip action: remembers the choice so the launch prompt stays away.
+  Future<void> dismissUsageSurveyPrompt() async {
+    if (_usageSurveySkipped) return;
+    _usageSurveySkipped = true;
+    notifyListeners();
+    await UsageSurveyStore.saveSkipped();
   }
 
   /// Removes the estimate entirely; Home falls back to the plain reorder card.
   Future<void> clearUsageSurvey() async {
     if (_usageSurvey == null) return;
     _usageSurvey = null;
+    _usageSurveySkipped = true;
     notifyListeners();
     await UsageSurveyStore.clear();
+    await UsageSurveyStore.saveSkipped();
   }
 
   // --- Live tracking -------------------------------------------------------

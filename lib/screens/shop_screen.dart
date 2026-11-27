@@ -5,14 +5,13 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../widgets/gaz_top_bar.dart';
+import '../widgets/shop_item_image.dart';
 import 'checkout_screen.dart';
 
 /// Gas parts and household extras, grouped by category, with a cart that can
 /// ride along with a cylinder refill or be ordered on its own.
 class ShopScreen extends StatelessWidget {
   const ShopScreen({super.key});
-
-  static const List<String> categories = ['accessories', 'kitchen', 'household'];
 
   void _checkout(BuildContext context, {required bool accessoriesOnly}) {
     final state = GazScope.of(context);
@@ -40,7 +39,7 @@ class ShopScreen extends StatelessWidget {
                 children: [
                   Text(t.shopSubtitle, style: AppText.label),
                   const SizedBox(height: 14),
-                  for (final category in categories) ...[
+                  for (final category in kShopCategories) ...[
                     if (state.shopItems.any(
                       (item) => item.category == category,
                     )) ...[
@@ -80,12 +79,6 @@ class _ShopItemTile extends StatelessWidget {
 
   final ShopItem item;
 
-  IconData get _icon => switch (item.category) {
-        'kitchen' => Icons.soup_kitchen_outlined,
-        'household' => Icons.home_outlined,
-        _ => Icons.plumbing_outlined,
-      };
-
   @override
   Widget build(BuildContext context) {
     final state = GazScope.of(context);
@@ -102,15 +95,7 @@ class _ShopItemTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.flameSoft,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(_icon, size: 19, color: AppColors.flame),
-          ),
+          ShopItemImage(item: item, size: 44),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

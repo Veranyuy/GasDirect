@@ -11,6 +11,7 @@ class UsageSurveyStore {
   const UsageSurveyStore._();
 
   static const String storageKey = 'gazdirect.usage_survey';
+  static const String skippedKey = 'gazdirect.usage_survey_skipped';
 
   static Future<UsageSurvey?> load() async {
     try {
@@ -41,6 +42,36 @@ class UsageSurveyStore {
       await prefs.remove(storageKey);
     } catch (error) {
       debugPrint('GazDirect: usage survey not cleared ($error)');
+    }
+  }
+
+  /// True once the customer has skipped or switched the survey off, so the
+  /// first-launch prompt never nags them again.
+  static Future<bool> loadSkipped() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(skippedKey) ?? false;
+    } catch (error) {
+      debugPrint('GazDirect: skip flag not restored ($error)');
+      return false;
+    }
+  }
+
+  static Future<void> saveSkipped() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(skippedKey, true);
+    } catch (error) {
+      debugPrint('GazDirect: skip flag not saved ($error)');
+    }
+  }
+
+  static Future<void> clearSkipped() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(skippedKey);
+    } catch (error) {
+      debugPrint('GazDirect: skip flag not cleared ($error)');
     }
   }
 }

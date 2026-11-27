@@ -79,6 +79,32 @@ abstract class AdminGateway {
   Future<void> updateShopStock(String id, int stockQty);
   Future<void> setShopItemAvailable(String id, bool isAvailable);
 
+  /// Uploads a product photo to the public `shop-images` bucket and returns
+  /// its public URL. Storage RLS refuses anyone who is not an active admin.
+  Future<String> uploadShopImage({
+    required Uint8List bytes,
+    required String fileName,
+    String? contentType,
+  });
+
+  /// Points an existing item at [imageUrl] at once, so a fresh photo is kept
+  /// even if the rest of the form is abandoned.
+  Future<ShopItem> updateShopItemImage(String id, String imageUrl);
+
+  /// Creates a new shop item when [id] is null, otherwise saves every editable
+  /// field (bilingual name, category, price, stock and availability).
+  Future<ShopItem> saveShopItem({
+    String? id,
+    required String nameEn,
+    required String nameFr,
+    required String category,
+    required int priceFcfa,
+    required int stockQty,
+    required bool isAvailable,
+    String? imageUrl,
+    int? sortOrder,
+  });
+
   Future<List<DeliveryZone>> fetchZones();
   Future<void> updateZoneFee(String id, int feeFcfa);
 
@@ -277,6 +303,105 @@ class SupabaseAdminGateway implements AdminGateway {
   @override
   Future<void> setShopItemAvailable(String id, bool isAvailable) =>
       _write('shop_items', id, {'is_available': isAvailable});
+
+  @override
+  Future<String> uploadShopImage({
+    required Uint8List bytes,
+    required String fileName,
+    String? contentType,
+  }) async {
+    final storage = _client.storage.from(kShopImagesBucket);
+    final path = '${DateTime.now().millisecondsSinceEpoch}-'
+        '${_safeFileName(fileName)}';
+    try {
+      await storage.uploadBinary(
+        path,
+        bytes,
+        fileOptions: FileOptions(
+          contentType: contentType ?? _contentTypeFor(fileName),
+          cacheControl: '3600',
+          upsert: false,
+        ),
+      );
+      return storage.getPublicUrl(path);
+    } catch (error) {
+      debugPrint('GazDirect: shop image upload failed ($error)');
+      throw const AdminActionException('upload_failed');
+    }
+  }
+
+  @override
+  Future<ShopItem> updateShopItemImage(String id, String imageUrl) async {
+    try {
+      final row = await _client
+          .from('shop_items')
+          .update({'image_url': imageUrl.trim()})
+          .eq('id', id)
+          .select()
+          .single();
+      return ShopItem.fromJson(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<ShopItem> saveShopItem({
+    String? id,
+    required String nameEn,
+    required String nameFr,
+    required String category,
+    required int priceFcfa,
+    required int stockQty,
+    required bool isAvailable,
+    String? imageUrl,
+    int? sortOrder,
+  }) async {
+    final image = imageUrl?.trim() ?? '';
+    final payload = <String, dynamic>{
+      'name_en': nameEn.trim(),
+      'name_fr': nameFr.trim(),
+      'category': category,
+      'price_fcfa': priceFcfa,
+      'stock_qty': stockQty,
+      'is_available': isAvailable,
+      'image_url': image.isEmpty ? null : image,
+      'sort_order': ?sortOrder,
+    };
+    try {
+      final row = id == null
+          ? await _client.from('shop_items').insert(payload).select().single()
+          : await _client
+              .from('shop_items')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single();
+      return ShopItem.fromJson(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  /// Browsers pick names like `My Photo (1).JPG`; Storage only takes simple
+  /// paths, so keep the extension and flatten everything else.
+  static String _safeFileName(String fileName) {
+    final cleaned = fileName
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9.]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (cleaned.isEmpty) return 'shop-item.jpg';
+    if (RegExp(r'\.(jpe?g|png|webp)$').hasMatch(cleaned)) return cleaned;
+    return '$cleaned.jpg';
+  }
+
+  static String _contentTypeFor(String fileName) {
+    final name = fileName.toLowerCase();
+    if (name.endsWith('.png')) return 'image/png';
+    if (name.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
+  }
 
   @override
   Future<List<DeliveryZone>> fetchZones() async {
@@ -515,6 +640,32 @@ class UnavailableAdminGateway implements AdminGateway {
       _unavailable();
 
   @override
+  Future<String> uploadShopImage({
+    required Uint8List bytes,
+    required String fileName,
+    String? contentType,
+  }) async =>
+      _unavailable();
+
+  @override
+  Future<ShopItem> updateShopItemImage(String id, String imageUrl) async =>
+      _unavailable();
+
+  @override
+  Future<ShopItem> saveShopItem({
+    String? id,
+    required String nameEn,
+    required String nameFr,
+    required String category,
+    required int priceFcfa,
+    required int stockQty,
+    required bool isAvailable,
+    String? imageUrl,
+    int? sortOrder,
+  }) async =>
+      _unavailable();
+
+  @override
   Future<List<DeliveryZone>> fetchZones() async => _unavailable();
 
   @override
@@ -594,6 +745,8 @@ class MockAdminGateway implements AdminGateway {
   final List<Rider> _riders;
   AdminIdentity? _signedIn;
   int _riderSeq = 1;
+  int _shopSeq = 1;
+  int _uploadSeq = 1;
 
   static List<Order> _seedOrders() => [
         Order(
@@ -784,6 +937,76 @@ class MockAdminGateway implements AdminGateway {
   void _replaceShopItem(String id, ShopItem Function(ShopItem) change) {
     final index = _shopItems.indexWhere((item) => item.id == id);
     if (index >= 0) _shopItems[index] = change(_shopItems[index]);
+  }
+
+  @override
+  Future<String> uploadShopImage({
+    required Uint8List bytes,
+    required String fileName,
+    String? contentType,
+  }) async {
+    _requireAdmin();
+    if (bytes.isEmpty) {
+      throw const AdminActionException('upload_failed');
+    }
+    final safe = fileName.trim().isEmpty
+        ? 'shop-item.jpg'
+        : fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9.]+'), '-');
+    return 'https://mock.supabase.co/storage/v1/object/public/'
+        '$kShopImagesBucket/${_uploadSeq++}-$safe';
+  }
+
+  @override
+  Future<ShopItem> updateShopItemImage(String id, String imageUrl) async {
+    _requireAdmin();
+    final index = _shopItems.indexWhere((item) => item.id == id);
+    if (index < 0) throw const AdminActionException('unavailable');
+    final updated = _shopItems[index].copyWith(imageUrl: imageUrl.trim());
+    _shopItems[index] = updated;
+    return updated;
+  }
+
+  @override
+  Future<ShopItem> saveShopItem({
+    String? id,
+    required String nameEn,
+    required String nameFr,
+    required String category,
+    required int priceFcfa,
+    required int stockQty,
+    required bool isAvailable,
+    String? imageUrl,
+    int? sortOrder,
+  }) async {
+    _requireAdmin();
+    if (priceFcfa <= 0 || stockQty < 0) {
+      throw const AdminActionException('protected');
+    }
+    final image = imageUrl?.trim() ?? '';
+    final index = id == null
+        ? -1
+        : _shopItems.indexWhere((item) => item.id == id);
+    if (id != null && index < 0) {
+      throw const AdminActionException('unavailable');
+    }
+    final existing = index >= 0 ? _shopItems[index] : null;
+    final item = ShopItem(
+      id: id ?? 'shop-new-${_shopSeq++}',
+      nameEn: nameEn.trim(),
+      nameFr: nameFr.trim(),
+      category: category,
+      priceFcfa: priceFcfa,
+      stockQty: stockQty,
+      isAvailable: isAvailable,
+      sortOrder: sortOrder ?? existing?.sortOrder ?? 0,
+      imageUrl: image.isEmpty ? existing?.imageUrl : image,
+    );
+    if (index >= 0) {
+      _shopItems[index] = item;
+    } else {
+      _shopItems.add(item);
+    }
+    return item;
   }
 
   @override

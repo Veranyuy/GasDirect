@@ -17,11 +17,15 @@ class GasDepletionCard extends StatefulWidget {
     required this.depletion,
     required this.onRecalibrate,
     required this.onRefill,
+    required this.onShowEstimateInfo,
   });
 
   final GasDepletion depletion;
   final VoidCallback onRecalibrate;
   final VoidCallback onRefill;
+
+  /// Opens the estimation terms; the gauge is a model, never a sensor.
+  final VoidCallback onShowEstimateInfo;
 
   @override
   State<GasDepletionCard> createState() => _GasDepletionCardState();
@@ -227,6 +231,27 @@ class _GasDepletionCardState extends State<GasDepletionCard>
                       const SizedBox(height: 8),
                       Row(
                         children: [
+                          Tooltip(
+                            message: t.estimateDisclaimerReview,
+                            child: InkWell(
+                              key: const ValueKey('smart-gas-estimate-info'),
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: widget.onShowEstimateInfo,
+                              child: SizedBox(
+                                width: 22,
+                                height: 32,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 14,
+                                    color:
+                                        Colors.white.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               t.smartGasSummary(

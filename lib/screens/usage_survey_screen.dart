@@ -3,12 +3,19 @@ import 'package:flutter/material.dart';
 import '../models/usage_survey.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/estimate_disclaimer.dart';
 
-/// Opt-in setup for the smart gas gauge: cooking frequency, cylinder size,
-/// household size and the last refill anchor. Skipping leaves no survey
-/// behind, which is what keeps the gauge off Home.
+/// Opt-in setup for the smart gas gauge.
+///
+/// Three questions only — cooking frequency, cylinder size and household size.
+/// The refill anchor is taken from the last delivered order (or now on a first
+/// setup), so the survey never asks the customer to remember a date.
 class UsageSurveyScreen extends StatefulWidget {
-  const UsageSurveyScreen({super.key});
+  const UsageSurveyScreen({super.key, this.autoPrompt = false});
+
+  /// True when shown by the first-launch prompt, which changes the skip copy
+  /// and keeps the back gesture from re-prompting on every launch.
+  final bool autoPrompt;
 
   @override
   State<UsageSurveyScreen> createState() => _UsageSurveyScreenState();
@@ -20,7 +27,12 @@ class _UsageSurveyScreenState extends State<UsageSurveyScreen> {
   CookingFrequency _frequency = CookingFrequency.regular;
   double _sizeKg = 12.5;
   int _household = 4;
-  int _daysAgo = 0;
+  DateTime _anchor = DateTime.now();
+
+  /// The estimate terms must be accepted once; editing an existing survey
+  /// keeps the acknowledgment the customer already gave.
+  bool _acknowledged = false;
+  bool _showAckError = false;
 
   @override
   void didChangeDependencies() {
@@ -34,40 +46,48 @@ class _UsageSurveyScreenState extends State<UsageSurveyScreen> {
       _frequency = survey.frequency;
       _sizeKg = survey.sizeKg;
       _household = survey.householdSize;
-      _daysAgo = _daysSince(survey.lastRefillAt);
+      _anchor = survey.lastRefillAt;
+      _acknowledged = true;
       return;
     }
     // A first setup borrows the last delivered refill when there is one.
     final refills = state.orders.where((order) => order.quantity > 0);
     final last = refills.isEmpty ? null : refills.first;
     if (last != null) {
+      _anchor = last.createdAt;
       if (UsageSurvey.cylinderSizes.contains(last.sizeKg)) {
         _sizeKg = last.sizeKg;
       }
-      _daysAgo = _daysSince(last.createdAt);
     } else if (state.products.isNotEmpty &&
         UsageSurvey.cylinderSizes.contains(state.selectedProduct.sizeKg)) {
       _sizeKg = state.selectedProduct.sizeKg;
     }
   }
 
-  static int _daysSince(DateTime date) {
-    final days = DateTime.now().difference(date).inDays;
-    return days.clamp(0, 45);
-  }
-
   UsageSurvey get _draft => UsageSurvey(
         frequency: _frequency,
         sizeKg: _sizeKg,
         householdSize: _household,
-        lastRefillAt: DateTime.now().subtract(Duration(days: _daysAgo)),
+        lastRefillAt: _anchor,
       );
 
   Future<void> _save() async {
+    if (!_acknowledged) {
+      setState(() => _showAckError = true);
+      return;
+    }
     final state = GazScope.of(context);
     await state.saveUsageSurvey(_draft);
     if (!mounted) return;
     Navigator.of(context).pop(true);
+  }
+
+  Future<void> _skip() async {
+    final state = GazScope.of(context);
+    // Skipping a first setup is remembered; closing an existing survey is not.
+    if (!_existing) await state.dismissUsageSurveyPrompt();
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   Future<void> _turnOff() async {
@@ -90,23 +110,45 @@ class _UsageSurveyScreenState extends State<UsageSurveyScreen> {
           children: [
             Row(
               children: [
-                IconButton(
-                  key: const ValueKey('survey-back'),
-                  onPressed: () => Navigator.of(context).pop(),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 38,
-                    height: 38,
-                  ),
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: AppColors.ink,
-                    size: 21,
-                  ),
-                ),
+                if (!widget.autoPrompt)
+                  IconButton(
+                    key: const ValueKey('survey-back'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 38,
+                      height: 38,
+                    ),
+                    icon: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: AppColors.ink,
+                      size: 21,
+                    ),
+                  )
+                else
+                  const SizedBox(width: 4),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(t.surveyTitle, style: AppText.screenTitle),
+                  child: Text(
+                    t.surveyTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.screenTitle,
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('survey-disclaimer-info'),
+                  onPressed: () => EstimateDisclaimerSheet.show(context),
+                  tooltip: t.estimateDisclaimerReview,
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 34, height: 34),
+                  icon: const Icon(
+                    Icons.info_outline_rounded,
+                    size: 19,
+                    color: AppColors.inkMuted,
+                  ),
                 ),
               ],
             ),
@@ -206,46 +248,6 @@ class _UsageSurveyScreenState extends State<UsageSurveyScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            _Section(
-              title: t.surveyLastRefill,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _daysAgo == 0
-                        ? t.surveyRefilledToday
-                        : t.surveyRefilledDaysAgo(_daysAgo),
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  SliderTheme(
-                    data: SliderThemeData(
-                      activeTrackColor: AppColors.flame,
-                      inactiveTrackColor: AppColors.line,
-                      thumbColor: AppColors.flame,
-                      overlayColor: AppColors.flame.withValues(alpha: 0.12),
-                      trackHeight: 3,
-                    ),
-                    child: Slider(
-                      key: const ValueKey('survey-refill-slider'),
-                      value: _daysAgo.toDouble(),
-                      min: 0,
-                      max: 45,
-                      divisions: 45,
-                      label: _daysAgo == 0
-                          ? t.surveyRefilledToday
-                          : t.surveyRefilledDaysAgo(_daysAgo),
-                      onChanged: (value) =>
-                          setState(() => _daysAgo = value.round()),
-                    ),
-                  ),
-                ],
-              ),
-            ),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -275,7 +277,42 @@ class _UsageSurveyScreenState extends State<UsageSurveyScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            _DisclaimerNotice(
+              acknowledged: _acknowledged,
+              highlight: _showAckError,
+              onChanged: (value) => setState(() {
+                _acknowledged = value;
+                if (value) _showAckError = false;
+              }),
+            ),
+            if (_showAckError) ...[
+              const SizedBox(height: 8),
+              Row(
+                key: const ValueKey('survey-disclaimer-error'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    size: 14,
+                    color: Color(0xFFB3261E),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      t.estimateDisclaimerRequired,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFB3261E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
             SizedBox(
               height: 52,
               child: FilledButton(
@@ -287,7 +324,7 @@ class _UsageSurveyScreenState extends State<UsageSurveyScreen> {
             const SizedBox(height: 4),
             TextButton(
               key: const ValueKey('survey-skip'),
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: _skip,
               style: TextButton.styleFrom(
                 foregroundColor: AppColors.inkMuted,
                 textStyle: const TextStyle(
@@ -312,6 +349,84 @@ class _UsageSurveyScreenState extends State<UsageSurveyScreen> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DisclaimerNotice extends StatelessWidget {
+  const _DisclaimerNotice({
+    required this.acknowledged,
+    required this.highlight,
+    required this.onChanged,
+  });
+
+  final bool acknowledged;
+  final bool highlight;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GazScope.of(context).t;
+    return Container(
+      key: const ValueKey('survey-disclaimer'),
+      padding: const EdgeInsets.fromLTRB(14, 13, 12, 8),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: highlight ? const Color(0xFFE3A8A2) : AppColors.line,
+          width: highlight ? 1.4 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const EstimateDisclaimer(compact: true),
+          const SizedBox(height: 4),
+          InkWell(
+            key: const ValueKey('survey-disclaimer-ack'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => onChanged(!acknowledged),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: Checkbox(
+                      key: const ValueKey('survey-disclaimer-check'),
+                      value: acknowledged,
+                      onChanged: (value) => onChanged(value ?? false),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      activeColor: AppColors.flame,
+                      side: BorderSide(
+                        color: highlight
+                            ? const Color(0xFFB3261E)
+                            : AppColors.inkFaint,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      t.estimateDisclaimerAck,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -479,7 +594,8 @@ class _StepButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     return Material(
-      color: enabled ? AppColors.canvas : AppColors.canvas.withValues(alpha: 0.5),
+      color:
+          enabled ? AppColors.canvas : AppColors.canvas.withValues(alpha: 0.5),
       shape: const CircleBorder(),
       child: InkWell(
         customBorder: const CircleBorder(),
