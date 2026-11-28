@@ -118,6 +118,7 @@ class _AdminZonesTabState extends State<AdminZonesTab> {
         plate: draft.plate,
         city: draft.city,
         isOnline: draft.isOnline,
+        usesApp: draft.usesApp,
         latitude: rider?.latitude ?? 4.152,
         longitude: rider?.longitude ?? 9.296,
       );
@@ -235,6 +236,11 @@ class _AdminZonesTabState extends State<AdminZonesTab> {
                                 style: AppText.label.copyWith(fontSize: 11),
                               ),
                               Text(
+                                '${rider.city} · '
+                                '${rider.usesApp ? s.riderUsesAppShort : s.riderPhoneOnlyShort}',
+                                style: AppText.label.copyWith(fontSize: 11),
+                              ),
+                              Text(
                                 rider.isOnline ? s.online : s.offlineRider,
                                 style: AppText.label.copyWith(fontSize: 11),
                               ),
@@ -272,6 +278,7 @@ class _RiderDraft {
     required this.plate,
     required this.city,
     required this.isOnline,
+    required this.usesApp,
   });
 
   final String name;
@@ -279,6 +286,7 @@ class _RiderDraft {
   final String plate;
   final String city;
   final bool isOnline;
+  final bool usesApp;
 }
 
 class _RiderDialog extends StatefulWidget {
@@ -298,8 +306,9 @@ class _RiderDialogState extends State<_RiderDialog> {
       TextEditingController(text: widget.rider?.phone ?? '');
   late final TextEditingController _plate =
       TextEditingController(text: widget.rider?.bikePlate ?? '');
-  late String _city = 'Buea';
+  late String _city = widget.rider?.city ?? 'Buea';
   late bool _online = widget.rider?.isOnline ?? false;
+  late bool _usesApp = widget.rider?.usesApp ?? true;
   String? _error;
 
   @override
@@ -324,6 +333,7 @@ class _RiderDialogState extends State<_RiderDialog> {
         plate: _plate.text.trim(),
         city: _city,
         isOnline: _online,
+        usesApp: _usesApp,
       ),
     );
   }
@@ -373,6 +383,21 @@ class _RiderDialogState extends State<_RiderDialog> {
               },
             ),
             const SizedBox(height: 6),
+            SwitchListTile(
+              key: const ValueKey('admin-rider-uses-app'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                _usesApp ? s.riderUsesApp : s.riderPhoneOnly,
+                style: AppText.label.copyWith(color: AppColors.ink),
+              ),
+              subtitle: Text(
+                _usesApp ? s.riderUsesAppHint : s.riderPhoneOnlyHint,
+                style: AppText.label.copyWith(fontSize: 11),
+              ),
+              isThreeLine: true,
+              value: _usesApp,
+              onChanged: (value) => setState(() => _usesApp = value),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(s.online, style: AppText.label),

@@ -64,6 +64,9 @@ class _Repo implements GasRepository {
     required String phone,
   }) async =>
       null;
+
+  @override
+  Future<void> confirmDelivery(String orderId) async {}
 }
 
 Future<void> _pumpAt(

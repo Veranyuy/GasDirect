@@ -65,6 +65,9 @@ class _ShopRepository implements GasRepository {
     required String phone,
   }) async =>
       null;
+
+  @override
+  Future<void> confirmDelivery(String orderId) async {}
 }
 
 const ShopItem _photoItem = ShopItem(

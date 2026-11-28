@@ -42,6 +42,7 @@ Order orderFromRow(Map<String, dynamic> row) {
     customerPhone: row['customer_phone'] as String? ?? '',
     city: row['city'] as String? ?? '',
     rawStatus: row['order_status'] as String? ?? '',
+    isTracked: row['is_tracked'] as bool? ?? true,
     riderId: row['rider_id'] as String?,
     createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
         DateTime.now(),
@@ -52,10 +53,11 @@ Order orderFromRow(Map<String, dynamic> row) {
 
 Rider riderFromRow(Map<String, dynamic> row) => Rider.fromJson(row);
 
-/// Safe rider row returned by `guest_order_rider` (no phone number).
+/// Safe rider row returned by `guest_order_rider`.
 ///
 /// The RPC uses `rider_name`; renaming it to `full_name` lets [Rider.fromJson]
-/// own the field defaults (and leaves `phone` empty).
+/// own the field defaults. `phone` is filled only for a phone-call-only
+/// delivery, which is the one case where the customer must be able to call.
 Rider riderFromOrderRpc(Map<String, dynamic> row, String riderId) =>
     Rider.fromJson({...row, 'id': riderId, 'full_name': row['rider_name']});
 

@@ -26,6 +26,10 @@ abstract class GasRepository {
     required String phone,
   }) async =>
       null;
+
+  /// The customer confirms a phone-call delivery from the tracking screen.
+  /// The database refuses it before `en_route`, so it cannot skip dispatch.
+  Future<void> confirmDelivery(String orderId) async {}
 }
 
 /// Release fallback when Supabase could not be reached at startup.
@@ -58,6 +62,9 @@ class UnavailableGasRepository implements GasRepository {
     required String phone,
   }) async =>
       _offline();
+
+  @override
+  Future<void> confirmDelivery(String orderId) async => _offline();
 }
 
 class MockGasRepository implements GasRepository {
@@ -94,4 +101,7 @@ class MockGasRepository implements GasRepository {
     }
     return null;
   }
+
+  @override
+  Future<void> confirmDelivery(String orderId) async {}
 }

@@ -97,6 +97,9 @@ class _RecoveryRepo implements GasRepository {
     lastPhone = phone;
     return order;
   }
+
+  @override
+  Future<void> confirmDelivery(String orderId) async {}
 }
 
 Future<void> _pump(

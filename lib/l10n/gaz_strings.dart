@@ -301,6 +301,34 @@ class GazStrings {
   String calling(String name) => _s('Calling $name…', 'Appel de $name…');
   String get statusShared => _s('Status shared', 'Statut partagé');
   String get trackingRefresh => _s('Refresh status', 'Actualiser le statut');
+
+  // Phone-call delivery (no live GPS)
+  String get orderSentTitle =>
+      _s('Order Sent · Rider On the Way', 'Commande envoyée · Livreur en route');
+  String get orderSentHelper => _s(
+        'Your rider will call you upon arrival at your landmark.',
+        'Votre livreur vous appellera à son arrivée à votre repère.',
+      );
+  String get noLiveMap => _s(
+        'This delivery is handled by phone, so there is no live map.',
+        'Cette livraison se fait par téléphone : pas de carte en direct.',
+      );
+  String get confirmReceived =>
+      _s('Confirm I Received My Gas', 'Confirmer la réception du gaz');
+  String get confirmReceivedDone => _s(
+        'Delivery confirmed — enjoy your gas!',
+        'Livraison confirmée — profitez de votre gaz !',
+      );
+  String get confirmReceivedFailed => _s(
+        'Could not confirm — try again',
+        'Confirmation impossible — réessayez',
+      );
+  String get confirmReceivedTooEarly => _s(
+        'Confirm once the rider is on the way.',
+        'Confirmez dès que le livreur est en route.',
+      );
+  String get callUnavailable =>
+      _s('This device cannot place calls', 'Cet appareil ne peut pas appeler');
   String get statusRefreshed =>
       _s('Status refreshed', 'Statut actualisé');
   String get statusRefreshFailed => _s(
@@ -445,6 +473,37 @@ class GazStrings {
       _s('Choose a rider', 'Choisir un livreur');
   String get dispatchNoRiders =>
       _s('No riders available', 'Aucun livreur disponible');
+  String dispatchNoCityRiders(String city) => _s(
+        'No $city riders on the roster',
+        'Aucun livreur pour $city',
+      );
+
+  // Rider workspace
+  String get dispatchMyDeliveries => _s('My deliveries', 'Mes livraisons');
+  String get dispatchOtherOrders =>
+      _s('Other live orders', 'Autres commandes en cours');
+  String get dispatchNoAssigned => _s(
+        'No delivery assigned to you yet.',
+        'Aucune livraison ne vous est encore attribuée.',
+      );
+  String get dispatchConfirmPickup =>
+      _s('Confirm Picked Up', 'Confirmer la récupération');
+  String get dispatchStartDelivery =>
+      _s('Start Delivery (En Route)', 'Démarrer la livraison (en route)');
+  String get dispatchCompleteDelivery => _s(
+        'Complete Delivery & Cash Collected',
+        'Terminer la livraison & espèces reçues',
+      );
+  String get dispatchCallCustomer =>
+      _s('Call Customer', 'Appeler le client');
+  String get dispatchCollect => _s('Collect', 'À encaisser');
+  String get dispatchAssignedToYou => _s('Assigned to you', 'Qui vous est attribuée');
+  String get dispatchUsesApp => _s('App rider', 'Livreur avec l’app');
+  String get dispatchPhoneOnly =>
+      _s('Phone-call rider', 'Livreur par appel');
+  String get dispatchNoGps => _s('No live GPS', 'Pas de GPS en direct');
+  String get dispatchAssignToMe =>
+      _s('Assign to me', 'M’attribuer');
 
   // Smart gas tracking ----------------------------------------------------
   String get smartGasTitle => _s('Smart gas', 'Gaz intelligent');

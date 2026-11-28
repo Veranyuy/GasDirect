@@ -39,6 +39,8 @@ dependencies:
   geolocator: ^14.1.2
   http: ^1.6.0
   image_picker: ^1.2.4
+  # One-tap `tel:` calls for the rider workspace and phone-call deliveries.
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:

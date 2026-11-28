@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../data/admin_service.dart';
 import '../../l10n/admin_strings.dart';
 import '../../l10n/gaz_strings.dart';
 import '../../models/order.dart';
@@ -94,30 +95,39 @@ class _AdminOrdersTabState extends State<AdminOrdersTab> {
     _orders = next;
   }
 
-  Future<void> _apply(Future<Order> Function() action) async {
-    if (_busy) return;
+  /// False when another action is in flight or the write failed, so a caller
+  /// can hold back its own follow-up message.
+  Future<bool> _apply(Future<Order> Function() action) async {
+    if (_busy) return false;
     final s = AdminStrings(GazScope.of(context).language);
     setState(() => _busy = true);
     try {
       final updated = await action();
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _merge(updated);
         _busy = false;
       });
       _snack(s.orderUpdated);
+      return true;
     } catch (error) {
       debugPrint('GazDirect: admin order action failed ($error)');
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _busy = false);
       _snack(s.updateFailed);
+      return false;
     }
   }
 
   Future<void> _assignRider(Order order) async {
     final s = AdminStrings(GazScope.of(context).language);
-    if (_riders.isEmpty) {
-      _snack(s.noRiders);
+    // A rider only serves the city they are based in, so the picker never
+    // offers a Buea rider a Limbe drop-off (or the other way round).
+    final eligible = ridersForCity(_riders, order.city);
+    if (eligible.isEmpty) {
+      _snack(
+        order.city.trim().isEmpty ? s.noRiders : s.noCityRiders(order.city),
+      );
       return;
     }
     final chosen = await showModalBottomSheet<Rider>(
@@ -135,7 +145,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab> {
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
               child: Text(s.chooseRider, style: AppText.sectionTitle),
             ),
-            for (final rider in _riders)
+            for (final rider in eligible)
               ListTile(
                 leading: CircleAvatar(
                   backgroundColor: AppColors.flameSoft,
@@ -165,7 +175,54 @@ class _AdminOrdersTabState extends State<AdminOrdersTab> {
     );
     if (chosen == null || !mounted) return;
     final gateway = GazScope.of(context).admin;
-    await _apply(() => gateway.assignRider(order, chosen));
+    final applied = await _apply(
+      () => _assign(gateway, order, chosen, isTracked: chosen.usesApp),
+    );
+    if (applied && mounted && !chosen.usesApp) _snack(s.phoneDispatchStarted);
+  }
+
+  /// Assigns [rider] and, for a phone-call delivery, walks it to "rider on the
+  /// way": the admin now calls with the drop-off details while the customer
+  /// follows the status card instead of a map.
+  Future<Order> _assign(
+    AdminGateway gateway,
+    Order order,
+    Rider rider, {
+    bool? isTracked,
+  }) async {
+    final assigned = await gateway.assignRider(
+      order,
+      rider,
+      isTracked: isTracked,
+    );
+    if (assigned.isTracked) return assigned;
+    return _advanceToEnRoute(gateway, assigned);
+  }
+
+  /// Sends an assigned delivery without GPS tracking, even for an app rider.
+  Future<void> _dispatchWithoutGps(Order order) async {
+    final s = AdminStrings(GazScope.of(context).language);
+    final rider = order.rider;
+    if (rider == null) {
+      _snack(s.assignRiderFirst);
+      return;
+    }
+    final gateway = GazScope.of(context).admin;
+    final applied = await _apply(
+      () => _assign(gateway, order, rider, isTracked: false),
+    );
+    if (applied && mounted) _snack(s.phoneDispatchStarted);
+  }
+
+  /// `orders_enforce_flow` accepts one status step at a time, so the order
+  /// walks up to `en_route` instead of jumping there.
+  Future<Order> _advanceToEnRoute(AdminGateway gateway, Order order) async {
+    var next = order;
+    while (next.status.isActive &&
+        next.status.step < OrderStatus.enRoute.step) {
+      next = await gateway.advanceOrder(next);
+    }
+    return next;
   }
 
   Future<void> _cancel(Order order) async {
@@ -350,6 +407,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab> {
                   },
                   onCancel: () => _cancel(order),
                   onGps: () => _simulateGps(order),
+                  onNoGps: () => _dispatchWithoutGps(order),
                 ),
               ),
         ],
@@ -369,6 +427,7 @@ class _OrderCard extends StatelessWidget {
     required this.onAdvance,
     required this.onCancel,
     required this.onGps,
+    required this.onNoGps,
   });
 
   final Order order;
@@ -380,6 +439,7 @@ class _OrderCard extends StatelessWidget {
   final VoidCallback onAdvance;
   final VoidCallback onCancel;
   final VoidCallback onGps;
+  final VoidCallback onNoGps;
 
   @override
   Widget build(BuildContext context) {
@@ -392,19 +452,29 @@ class _OrderCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                order.code,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                  letterSpacing: 0.3,
+              // Narrow phones: the code and city wrap instead of pushing the
+              // status chip off the card.
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      order.code,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                    if (order.city.isNotEmpty)
+                      AdminChip(label: order.city.toUpperCase()),
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
-              if (order.city.isNotEmpty)
-                AdminChip(label: order.city.toUpperCase()),
-              const Spacer(),
               AdminChip(
                 label: statusLabel,
                 color: order.status == OrderStatus.cancelled
@@ -426,6 +496,14 @@ class _OrderCard extends StatelessWidget {
               label: strings.needsConfirm,
               color: const Color(0xFF6B4600),
               background: const Color(0xFFFFF4D6),
+            ),
+          ],
+          if (!order.isTracked) ...[
+            const SizedBox(height: 8),
+            AdminChip(
+              label: strings.noGpsTracking,
+              color: AppColors.inkMuted,
+              background: AppColors.canvas,
             ),
           ],
           const SizedBox(height: 10),
@@ -465,6 +543,12 @@ class _OrderCard extends StatelessWidget {
               icon: Icons.two_wheeler_outlined,
               label: strings.assignRider,
               value: '${rider.name} · ${rider.bikePlate}',
+            ),
+            const SizedBox(height: 6),
+            _InfoRow(
+              icon: Icons.call_outlined,
+              label: strings.riderPhoneLabel,
+              value: rider.phone,
             ),
           ],
           const SizedBox(height: 10),
@@ -519,12 +603,20 @@ class _OrderCard extends StatelessWidget {
                   style: _outlined,
                   child: Text('${strings.advanceStatus} →'),
                 ),
-              if (order.status.isActive && rider != null)
+              if (order.status.isActive && rider != null && order.isTracked)
                 OutlinedButton.icon(
                   key: ValueKey('admin-gps-${order.id}'),
                   onPressed: busy ? null : onGps,
                   icon: const Icon(Icons.my_location_rounded, size: 15),
                   label: Text(strings.simulateGps),
+                  style: _outlined,
+                ),
+              if (order.status.isActive && rider != null && order.isTracked)
+                OutlinedButton.icon(
+                  key: ValueKey('admin-no-gps-${order.id}'),
+                  onPressed: busy ? null : onNoGps,
+                  icon: const Icon(Icons.location_off_outlined, size: 15),
+                  label: Text(strings.dispatchWithoutGps),
                   style: _outlined,
                 ),
               if (order.status.isActive)

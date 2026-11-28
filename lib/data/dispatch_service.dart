@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/supabase_config.dart';
 import '../models/order.dart';
+import '../models/payment_method.dart';
+import '../models/payment_status.dart';
 import '../models/rider.dart';
 import 'order_mapper.dart';
 
@@ -26,15 +28,15 @@ abstract class DispatchGateway {
 
   Future<List<Order>> activeOrders();
 
-  Future<Rider> rider();
-
   /// Every rider on shift, so dispatch can choose instead of being limited
   /// to the first row.
-  Future<List<Rider>> riders() async => [await rider()];
+  Future<List<Rider>> riders();
 
   Future<Order> updateStatus(Order order, OrderStatus status);
 
-  Future<Order> assignRider(Order order, Rider rider);
+  /// Assigns [rider] and, unless [isTracked] is given explicitly, mirrors the
+  /// rider's mode onto the order: a phone-call-only rider turns live GPS off.
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked});
 
   Future<Rider> updateRiderPosition(
     Rider rider, {
@@ -110,13 +112,6 @@ class SupabaseDispatchGateway implements DispatchGateway {
   }
 
   @override
-  Future<Rider> rider() async {
-    final riders = await this.riders();
-    if (riders.isEmpty) throw StateError('No riders on shift');
-    return riders.first;
-  }
-
-  @override
   Future<List<Rider>> riders() async {
     final rows = await _db
         .from('riders')
@@ -137,10 +132,13 @@ class SupabaseDispatchGateway implements DispatchGateway {
   }
 
   @override
-  Future<Order> assignRider(Order order, Rider rider) async {
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked}) async {
     final row = await _db
         .from('orders')
-        .update({'rider_id': rider.id})
+        .update({
+          'rider_id': rider.id,
+          'is_tracked': ?isTracked,
+        })
         .eq('id', order.id)
         .select(dispatchOrderSelect)
         .single();
@@ -187,9 +185,6 @@ class UnavailableDispatchGateway implements DispatchGateway {
       throw StateError('GazDirect is offline');
 
   @override
-  Future<Rider> rider() async => throw StateError('GazDirect is offline');
-
-  @override
   Future<List<Rider>> riders() async => throw StateError('GazDirect is offline');
 
   @override
@@ -197,7 +192,7 @@ class UnavailableDispatchGateway implements DispatchGateway {
       throw StateError('GazDirect is offline');
 
   @override
-  Future<Order> assignRider(Order order, Rider rider) async =>
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked}) async =>
       throw StateError('GazDirect is offline');
 
   @override
@@ -218,13 +213,16 @@ class MockDispatchGateway implements DispatchGateway {
     List<Rider>? riders,
     this.pin = '2370',
   })  : _orders = List.of(orders ?? const <Order>[]),
-        _riders = List.of(riders ?? [initialRider]),
-        _rider = riders != null && riders.isNotEmpty ? riders.first : initialRider;
+        _riders = List.of(
+          riders == null || riders.isEmpty ? [initialRider] : riders,
+        );
 
   final String pin;
   final List<Order> _orders;
+
+  /// The roster doubles as the console's current rider: the first row is the
+  /// one a status advance falls back to, like the console's default rider.
   final List<Rider> _riders;
-  Rider _rider;
   bool _signedIn = false;
 
   @override
@@ -249,14 +247,20 @@ class MockDispatchGateway implements DispatchGateway {
       _orders.where((order) => order.status.isActive).toList();
 
   @override
-  Future<Rider> rider() async => _rider;
-
-  @override
   Future<List<Rider>> riders() async => List.of(_riders);
 
   @override
   Future<Order> updateStatus(Order order, OrderStatus status) async {
-    final updated = order.copyWith(status: status, rider: order.rider ?? _rider);
+    // The live trigger `orders_settle_cash` marks the cash collected when the
+    // delivery closes; the mock does the same so offline demos agree.
+    final settlesCash = status == OrderStatus.delivered &&
+        order.status != OrderStatus.delivered &&
+        order.paymentMethod == PaymentMethod.cashOnDelivery;
+    final updated = order.copyWith(
+      status: status,
+      rider: order.rider ?? _riders.first,
+      paymentStatus: settlesCash ? PaymentStatus.paid : null,
+    );
     final index = _orders.indexWhere((row) => row.id == order.id);
     if (index >= 0) {
       _orders[index] = updated;
@@ -267,8 +271,14 @@ class MockDispatchGateway implements DispatchGateway {
   }
 
   @override
-  Future<Order> assignRider(Order order, Rider rider) async {
-    final updated = order.copyWith(rider: rider);
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked}) async {
+    // The database mirrors `riders.uses_app` on assignment; the mock does the
+    // same so rider mode and phone dispatch behave identically offline.
+    final updated = order.copyWith(
+      rider: rider,
+      riderId: rider.id,
+      isTracked: isTracked ?? rider.usesApp,
+    );
     final index = _orders.indexWhere((row) => row.id == order.id);
     if (index >= 0) {
       _orders[index] = updated;
@@ -285,12 +295,14 @@ class MockDispatchGateway implements DispatchGateway {
     required double longitude,
     bool? isOnline,
   }) async {
-    _rider = rider.copyWith(
+    final updated = rider.copyWith(
       latitude: latitude,
       longitude: longitude,
       isOnline: isOnline,
     );
+    final index = _riders.indexWhere((row) => row.id == rider.id);
+    if (index >= 0) _riders[index] = updated;
     debugPrint('GazDirect: mock rider at $latitude, $longitude');
-    return _rider;
+    return updated;
   }
 }

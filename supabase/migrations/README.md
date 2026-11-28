@@ -32,6 +32,8 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261127063459 | `lookup_guest_order` skips the rebind when the order already belongs to the install |
 | 20261127071355 | `orders_guard_insert` rejects cash orders with an empty contact number; wallet orders keep their number in the payment flow |
 | 20261127072817 | cash contact numbers must be a usable 9-digit Cameroon mobile (+237 / 00237 accepted), mirroring the client's `PaymentPhone.isCameroonNumber` |
+| 20261127224300 | rider mode: `riders.uses_app` + Buea/Limbe city check, `orders.is_tracked` mirrored from the assigned rider, `guest_order_rider` releases the rider phone only for a phone-call delivery, and `guest_confirm_delivery` lets the customer close an on-the-way order |
+| 20261128032000 | `orders_settle_cash` marks a cash-on-delivery order `payment_status = 'paid'` when it is delivered, so the rider's "Complete Delivery & Cash Collected" step also closes the payment |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
 `bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the
@@ -85,6 +87,8 @@ audit only — do not replay them on top of the baseline:
 | 20261127103756 | bocom_refill_price |
 | 20261127112306 | admin_panel_roles |
 | 20261127120429 | shop_catalog_images |
+| 20261127224300 | rider_mode_phone_dispatch |
+| 20261128032000 | cash_collected_on_delivery |
 
 The first four (`products_realtime`, `wishlist`, `order_ratings`) belong to the
 earlier storefront this project inherited. They are not part of the GazDirect
@@ -124,3 +128,30 @@ update app_private.dispatch_settings
 
 Mobile money secrets (`MTN_MOMO_*`, `ORANGE_MONEY_*`, `PAYMENT_WEBHOOK_SECRET`)
 belong in Supabase → Edge Functions → Secrets, never in this repository.
+
+## Rider mode
+
+`riders.uses_app` separates smartphone riders (live GPS, in-app status
+buttons) from phone-call-only riders. Assigning a phone-call rider sets
+`orders.is_tracked = false` and the dispatch console/admin panel walks the
+order up to `en_route` one step at a time (the flow guard accepts a single
+step). The customer then sees the "Order Sent · Rider On the Way" card with
+the rider's phone instead of the map, and either the admin or the customer
+(`guest_confirm_delivery`) marks it delivered. The rider session is the same
+PIN-unlocked dispatch session, so it keeps using `x-dispatch-token`.
+
+## Cash collected on delivery
+
+Completing a cash-on-delivery order used to move only `order_status`, leaving
+`payment_status = 'pending'` and the customer badge on "Pay on Delivery" after
+the cash was already collected. `orders_settle_cash` now writes `paid` on the
+same update that closes the delivery, for every path (rider console, admin
+panel, `guest_confirm_delivery`); a wallet order keeps whatever the payment
+server recorded.
+
+The trigger is a `before update` trigger named to sort after the two guards:
+`orders_enforce_flow` pins `payment_status` back to its stored value on client
+writes, and `orders_guard_payment` only accepts pending → processing → paid.
+Both have run (and seen no payment change) by the time `orders_settle_cash`
+writes, so a client still cannot send `paid` early, and the `orders_broadcast`
+after-trigger publishes `paid` together with `delivered`.

@@ -83,6 +83,7 @@ class Order {
     this.accessories = const [],
     this.city = '',
     this.rawStatus = '',
+    this.isTracked = true,
   });
 
   final String id;
@@ -122,6 +123,10 @@ class Order {
   /// the raw value to know whether an order still needs confirming.
   final String rawStatus;
 
+  /// `orders.is_tracked`. False for a phone-call-only delivery: the customer
+  /// sees a status card with the rider's phone number instead of a live map.
+  final bool isTracked;
+
   bool get needsConfirmation =>
       rawStatus == 'confirming' || rawStatus == 'pending';
 
@@ -155,6 +160,7 @@ class Order {
     String? riderId,
     String? rawStatus,
     String? city,
+    bool? isTracked,
   }) =>
       Order(
         id: id,
@@ -175,6 +181,7 @@ class Order {
         customerPhone: customerPhone,
         city: city ?? this.city,
         rawStatus: rawStatus ?? this.rawStatus,
+        isTracked: isTracked ?? this.isTracked,
         riderId: riderId ?? this.riderId,
         rider: rider ?? this.rider,
         accessories: accessories,
@@ -195,6 +202,7 @@ class Order {
         'customer_phone': customerPhone,
         'city': city,
         'raw_status': rawStatus,
+        'is_tracked': isTracked,
         'status': status.id,
         'created_at': createdAt.toIso8601String(),
         'rider_id': riderId ?? rider?.id,
@@ -221,6 +229,7 @@ class Order {
         customerPhone: json['customer_phone'] as String? ?? '',
         city: json['city'] as String? ?? '',
         rawStatus: json['raw_status'] as String? ?? '',
+        isTracked: json['is_tracked'] as bool? ?? true,
         riderId: json['rider_id'] as String?,
         createdAt:
             DateTime.tryParse(json['created_at'] as String? ?? '') ??

@@ -74,6 +74,9 @@ class _Repo implements GasRepository {
     required String phone,
   }) async =>
       null;
+
+  @override
+  Future<void> confirmDelivery(String orderId) async {}
 }
 
 class _OfflineRepo extends _Repo {

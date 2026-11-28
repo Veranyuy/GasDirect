@@ -210,7 +210,9 @@ void main() {
     await tester.tap(advance);
     await tester.pumpAndSettle();
 
-    expect(find.text('Advance to En route'), findsOneWidget);
+    // Advancing assigns the selected rider, so the order moves into the rider
+    // workspace, which names the next step explicitly.
+    expect(find.text('Start Delivery (En Route)'), findsOneWidget);
     final active = await dispatch.activeOrders();
     expect(active.single.status, OrderStatus.pickedUp);
     expect(active.single.rider?.name, demoRider.name);

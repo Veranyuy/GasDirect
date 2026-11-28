@@ -22,6 +22,7 @@ import '../models/delivery_zone.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
 import '../models/payment_method.dart';
+import '../models/payment_status.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
 import '../models/usage_survey.dart';
@@ -742,6 +743,44 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Customer closes a phone-call delivery from the tracking screen.
+  ///
+  /// The database only allows it once the order is on the way, and realtime
+  /// republishes the new status; the local row is updated immediately so the
+  /// screen settles without waiting for that frame.
+  Future<bool> confirmOrderDelivered(Order order) async {
+    try {
+      await _bounded(_repository.confirmDelivery(order.id));
+    } catch (error) {
+      debugPrint('GazDirect: delivery confirmation failed ($error)');
+      return false;
+    }
+    final index = _orders.indexWhere((row) => row.id == order.id);
+    final next = List.of(_orders);
+    final current = index >= 0 ? next[index] : order;
+    // `orders_settle_cash` writes the same thing server-side; mirroring it here
+    // keeps the badge off "Pay on Delivery" until the realtime frame lands.
+    final updated = current.copyWith(
+      status: OrderStatus.delivered,
+      paymentStatus: current.paymentMethod == PaymentMethod.cashOnDelivery
+          ? PaymentStatus.paid
+          : null,
+    );
+    if (index >= 0) {
+      next[index] = updated;
+    } else {
+      next.insert(0, updated);
+    }
+    _orders = next;
+    if (_activeOrder?.id == updated.id) {
+      _stopWatching();
+      _activeOrder = null;
+    }
+    if (!_demoMode) await _saveCache();
+    notifyListeners();
+    return true;
+  }
+
   void _adoptActiveOrder() {
     Order? next;
     for (final order in _orders) {
@@ -821,6 +860,7 @@ class AppState extends ChangeNotifier {
       status: event.status,
       rider: event.rider ?? current.rider,
       paymentStatus: event.paymentStatus,
+      isTracked: event.isTracked ?? current.isTracked,
     );
     _orders = List.of(_orders)..[index] = updated;
     debugPrint(
@@ -908,8 +948,6 @@ class AppState extends ChangeNotifier {
   Future<List<Order>> dispatchActiveOrders() =>
       _bounded(_dispatch.activeOrders());
 
-  Future<Rider> dispatchRider() => _bounded(_dispatch.rider());
-
   Future<List<Rider>> dispatchRiders() => _bounded(_dispatch.riders());
 
   Future<Order> dispatchAdvance(Order order) async {
@@ -920,8 +958,25 @@ class AppState extends ChangeNotifier {
     return _bounded(_dispatch.updateStatus(order, next));
   }
 
-  Future<Order> dispatchAssignRider(Order order, Rider rider) =>
-      _bounded(_dispatch.assignRider(order, rider));
+  Future<Order> dispatchAssignRider(
+    Order order,
+    Rider rider, {
+    bool? isTracked,
+  }) =>
+      _bounded(_dispatch.assignRider(order, rider, isTracked: isTracked));
+
+  /// The rider finishes a delivery from the console.
+  ///
+  /// `orders_enforce_flow` accepts one step at a time, so the last two are
+  /// written in order (`arrived`, then `delivered`).
+  Future<Order> dispatchCompleteDelivery(Order order) async {
+    var next = order;
+    for (final status in const [OrderStatus.arrived, OrderStatus.delivered]) {
+      if (next.status.step >= status.step) continue;
+      next = await _bounded(_dispatch.updateStatus(next, status));
+    }
+    return next;
+  }
 
   Future<Rider> dispatchMoveRider(
     Rider rider, {

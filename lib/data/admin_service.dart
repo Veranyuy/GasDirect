@@ -7,6 +7,7 @@ import '../models/delivery_zone.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
 import '../models/payment_method.dart';
+import '../models/payment_status.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
 import 'order_mapper.dart';
@@ -66,7 +67,10 @@ abstract class AdminGateway {
 
   Future<List<Order>> fetchOrders({DateTime? since});
   Future<Order> confirmOrder(Order order);
-  Future<Order> assignRider(Order order, Rider rider);
+
+  /// Assigns [rider]. [isTracked] defaults to the rider's own mode: a
+  /// phone-call-only rider turns live GPS off for this delivery.
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked});
   Future<Order> advanceOrder(Order order);
   Future<Order> cancelOrder(Order order);
 
@@ -124,6 +128,7 @@ abstract class AdminGateway {
     required String plate,
     String city = 'Buea',
     bool isOnline = false,
+    bool usesApp = true,
     double latitude = 4.152,
     double longitude = 9.296,
   });
@@ -241,8 +246,11 @@ class SupabaseAdminGateway implements AdminGateway {
       _updateOrder(order, {'order_status': 'cancelled'});
 
   @override
-  Future<Order> assignRider(Order order, Rider rider) =>
-      _updateOrder(order, {'rider_id': rider.id});
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked}) =>
+      _updateOrder(order, {
+        'rider_id': rider.id,
+        'is_tracked': ?isTracked,
+      });
 
   Future<Order> _updateOrder(Order order, Map<String, dynamic> patch) async {
     try {
@@ -469,6 +477,7 @@ class SupabaseAdminGateway implements AdminGateway {
     required String plate,
     String city = 'Buea',
     bool isOnline = false,
+    bool usesApp = true,
     double latitude = 4.152,
     double longitude = 9.296,
   }) async {
@@ -478,6 +487,7 @@ class SupabaseAdminGateway implements AdminGateway {
       'bike_plate': plate.trim().toUpperCase(),
       'city': city,
       'is_online': isOnline,
+      'uses_app': usesApp,
       'current_lat': latitude,
       'current_lng': longitude,
     };
@@ -606,7 +616,8 @@ class UnavailableAdminGateway implements AdminGateway {
   Future<Order> confirmOrder(Order order) async => _unavailable();
 
   @override
-  Future<Order> assignRider(Order order, Rider rider) async => _unavailable();
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked}) async =>
+      _unavailable();
 
   @override
   Future<Order> advanceOrder(Order order) async => _unavailable();
@@ -693,6 +704,7 @@ class UnavailableAdminGateway implements AdminGateway {
     required String plate,
     String city = 'Buea',
     bool isOnline = false,
+    bool usesApp = true,
     double latitude = 4.152,
     double longitude = 9.296,
   }) async =>
@@ -854,9 +866,13 @@ class MockAdminGateway implements AdminGateway {
   }
 
   @override
-  Future<Order> assignRider(Order order, Rider rider) async {
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked}) async {
     _requireAdmin();
-    return _replace(order.copyWith(rider: rider, riderId: rider.id));
+    return _replace(order.copyWith(
+      rider: rider,
+      riderId: rider.id,
+      isTracked: isTracked ?? rider.usesApp,
+    ));
   }
 
   @override
@@ -866,7 +882,14 @@ class MockAdminGateway implements AdminGateway {
     if (next == null) {
       throw StateError('Order ${order.code} is already closed');
     }
-    return _replace(order.copyWith(status: next, rawStatus: next.id));
+    // Matches the `orders_settle_cash` trigger on the server.
+    final settlesCash = next == OrderStatus.delivered &&
+        order.paymentMethod == PaymentMethod.cashOnDelivery;
+    return _replace(order.copyWith(
+      status: next,
+      rawStatus: next.id,
+      paymentStatus: settlesCash ? PaymentStatus.paid : null,
+    ));
   }
 
   @override
@@ -1062,6 +1085,7 @@ class MockAdminGateway implements AdminGateway {
     required String plate,
     String city = 'Buea',
     bool isOnline = false,
+    bool usesApp = true,
     double latitude = 4.152,
     double longitude = 9.296,
   }) async {
@@ -1071,6 +1095,8 @@ class MockAdminGateway implements AdminGateway {
       name: name.trim(),
       bikePlate: plate.trim().toUpperCase(),
       phone: phone.trim(),
+      city: city,
+      usesApp: usesApp,
       latitude: latitude,
       longitude: longitude,
       isOnline: isOnline,

@@ -15,10 +15,14 @@ class OrderStatusEvent {
     required this.status,
     this.rider,
     this.paymentStatus,
+    this.isTracked,
   });
 
   final String orderId;
   final OrderStatus status;
+
+  /// `orders.is_tracked` from the same broadcast; null on an older payload.
+  final bool? isTracked;
 
   /// Server-owned payment state, present on payment-only broadcasts too.
   final PaymentStatus? paymentStatus;
@@ -144,6 +148,7 @@ class SupabaseOrderFeed implements OrderFeed {
             orderId: orderId,
             status: OrderStatus.fromId(payload['status'] as String?),
             rider: riderFromBroadcast(payload['rider']),
+            isTracked: payload['is_tracked'] as bool?,
             paymentStatus: payload['payment_status'] is String
                 ? PaymentStatus.fromId(payload['payment_status'] as String)
                 : null,

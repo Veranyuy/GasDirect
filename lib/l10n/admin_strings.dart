@@ -105,6 +105,8 @@ class AdminStrings {
       _s('Assign a rider first', 'Assignez d’abord un livreur');
   String get chooseRider => _s('Choose a rider', 'Choisir un livreur');
   String get noRiders => _s('No riders yet', 'Aucun livreur');
+  String noCityRiders(String city) =>
+      _s('No $city riders yet', 'Aucun livreur pour $city');
   String get orderUpdated => _s('Order updated', 'Commande mise à jour');
   String get updateFailed =>
       _s('Update failed — try again', 'Mise à jour impossible — réessayez');
@@ -183,6 +185,30 @@ class AdminStrings {
   String get riderPhone => _s('Phone', 'Téléphone');
   String get riderPlate => _s('Plate number', 'Plaque');
   String get riderCity => _s('City', 'Ville');
+  String get riderMode => _s('Dispatch mode', 'Mode de dispatch');
+  String get riderUsesApp =>
+      _s('Rider Uses App (Live Tracking)', 'Livreur avec l’app (suivi GPS)');
+  String get riderUsesAppHint => _s(
+        'Updates pick-up and delivery in the app; the customer sees the live map.',
+        'Met à jour la récupération et la livraison dans l’app ; le client voit la carte en direct.',
+      );
+  String get riderPhoneOnly =>
+      _s('Phone-Call Only (No Smartphone)', 'Appel seulement (pas de smartphone)');
+  String get riderPhoneOnlyHint => _s(
+        'Admin calls this rider with the drop-off details; no live GPS.',
+        'L’admin appelle ce livreur avec les détails ; pas de GPS en direct.',
+      );
+  String get riderUsesAppShort => _s('Live tracking', 'Suivi GPS');
+  String get riderPhoneOnlyShort => _s('Phone dispatch', 'Par appel');
+  String get riderPhoneLabel => _s('Rider phone', 'Téléphone du livreur');
+  String get noGpsTracking => _s('No GPS tracking', 'Sans suivi GPS');
+  String get dispatchWithoutGps =>
+      _s('Dispatch without GPS', 'Envoyer sans GPS');
+  String get callRider => _s('Call rider', 'Appeler le livreur');
+  String get phoneDispatchStarted => _s(
+        'Order sent — call the rider with the drop-off details',
+        'Commande envoyée — appelez le livreur avec les détails de livraison',
+      );
   String get save => _s('Save', 'Enregistrer');
   String get riderSaved => _s('Rider saved', 'Livreur enregistré');
   String get riderRequired => _s(

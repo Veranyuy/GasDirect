@@ -10,6 +10,7 @@ import '../models/rider.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
+import '../utils/phone_call.dart';
 import '../widgets/gaz_top_bar.dart';
 
 /// Opens the hidden ops console after the 4-digit dispatch PIN (2370).
@@ -254,7 +255,11 @@ class _DispatchScreenState extends State<DispatchScreen> {
     try {
       var updated = order;
       final rider = _rider;
-      if (updated.rider == null && rider != null) {
+      // Never hand a delivery to a rider from the other city, not even the
+      // console's default rider. Dispatch assigns it explicitly instead.
+      if (updated.rider == null &&
+          rider != null &&
+          rider.serves(updated.city)) {
         updated = await state.dispatchAssignRider(updated, rider);
       }
       updated = await state.dispatchAdvance(updated);
@@ -271,9 +276,37 @@ class _DispatchScreenState extends State<DispatchScreen> {
     }
   }
 
+  /// Rider step from the workspace: the first two moves advance one status,
+  /// the last one closes the delivery with the cash collected.
+  Future<void> _riderStep(Order order) async {
+    final state = GazScope.of(context);
+    setState(() => _busy = true);
+    try {
+      final updated = order.status.step >= OrderStatus.enRoute.step
+          ? await state.dispatchCompleteDelivery(order)
+          : await state.dispatchAdvance(order);
+      if (!mounted) return;
+      setState(() {
+        _merge(updated);
+        _busy = false;
+      });
+      _snack(state.t.dispatchUpdated);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _snack(state.t.dispatchUpdateFailed);
+    }
+  }
+
+  /// One-tap call for the rider's customer (`tel:`).
+  Future<void> _call(String phone) async {
+    final t = GazScope.of(context).t;
+    if (!await callPhone(phone) && mounted) _snack(t.callUnavailable);
+  }
+
   Future<void> _assignRider(Order order) async {
     final state = GazScope.of(context);
-    final rider = await _chooseRider(state);
+    final rider = await _chooseRider(state, order);
     if (rider == null) return;
     setState(() {
       _rider = rider;
@@ -294,14 +327,20 @@ class _DispatchScreenState extends State<DispatchScreen> {
     }
   }
 
-  /// One rider assigns directly; several open a picker so dispatch is not
-  /// limited to the first row in the table.
-  Future<Rider?> _chooseRider(AppState state) async {
-    if (_riders.isEmpty) {
-      _snack(state.t.dispatchNoRiders);
+  /// Only riders based in the order's city are offered, so a Limbe delivery
+  /// never reaches a Buea rider. One eligible rider assigns directly; several
+  /// open a picker so dispatch is not limited to the first row in the table.
+  Future<Rider?> _chooseRider(AppState state, Order order) async {
+    final eligible = ridersForCity(_riders, order.city);
+    if (eligible.isEmpty) {
+      _snack(
+        order.city.trim().isEmpty
+            ? state.t.dispatchNoRiders
+            : state.t.dispatchNoCityRiders(order.city),
+      );
       return null;
     }
-    if (_riders.length == 1) return _riders.first;
+    if (eligible.length == 1) return eligible.first;
     return showModalBottomSheet<Rider>(
       context: context,
       backgroundColor: AppColors.white,
@@ -317,7 +356,7 @@ class _DispatchScreenState extends State<DispatchScreen> {
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
               child: Text(state.t.dispatchChooseRider, style: AppText.sectionTitle),
             ),
-            for (final rider in _riders)
+            for (final rider in eligible)
               ListTile(
                 leading: CircleAvatar(
                   backgroundColor: AppColors.flameSoft,
@@ -406,6 +445,25 @@ class _DispatchScreenState extends State<DispatchScreen> {
     if (mounted) Navigator.of(context).maybePop();
   }
 
+  /// Deliveries assigned to the rider whose profile is selected.
+  List<Order> get _mine {
+    final rider = _rider;
+    if (rider == null) return const [];
+    return [
+      for (final order in _orders)
+        if (order.riderId == rider.id || order.rider?.id == rider.id) order,
+    ];
+  }
+
+  /// Everything else in flight, so an ops dispatcher still sees the queue.
+  List<Order> get _others {
+    final mine = _mine.map((order) => order.id).toSet();
+    return [
+      for (final order in _orders)
+        if (!mine.contains(order.id)) order,
+    ];
+  }
+
   void _merge(Order updated) {
     final next = List.of(_orders);
     final index = next.indexWhere((order) => order.id == updated.id);
@@ -450,39 +508,14 @@ class _DispatchScreenState extends State<DispatchScreen> {
                       onSelect: (rider) => setState(() => _rider = rider),
                     ),
                     const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            t.dispatchIncoming,
-                            style: AppText.sectionTitle,
-                          ),
-                        ),
-                        if (_orders.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.flameSoft,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              '${_orders.length}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.flame,
-                              ),
-                            ),
-                          ),
-                      ],
+                    _SectionHeader(
+                      label: t.dispatchMyDeliveries,
+                      count: _mine.length,
                     ),
                     const SizedBox(height: 10),
                     if (_loading)
                       const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 40),
+                        padding: EdgeInsets.symmetric(vertical: 30),
                         child: Center(
                           child: CircularProgressIndicator(
                             color: AppColors.flame,
@@ -495,25 +528,62 @@ class _DispatchScreenState extends State<DispatchScreen> {
                         action: t.dispatchRefresh,
                         onAction: _load,
                       )
-                    else if (_orders.isEmpty)
-                      _EmptyState(
-                        message: t.dispatchNoOrders,
-                        action: t.dispatchRefresh,
-                        onAction: _load,
+                    else if (_mine.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.line),
+                        ),
+                        child: Text(
+                          t.dispatchNoAssigned,
+                          style: AppText.label,
+                        ),
                       )
                     else
-                      for (final order in _orders) ...[
-                        _DispatchOrderCard(
+                      for (final order in _mine) ...[
+                        _RiderOrderCard(
                           strings: t,
                           order: order,
-                          rider: _rider,
                           busy: _busy,
-                          onAdvance: () => _advance(order),
-                          onAssign: () => _assignRider(order),
-                          onSimulateGps: () => _simulateGps(order),
+                          onStep: () => _riderStep(order),
+                          onCall: order.customerPhone.isEmpty
+                              ? null
+                              : () => _call(order.customerPhone),
                         ),
                         const SizedBox(height: 12),
                       ],
+                    const SizedBox(height: 18),
+                    _SectionHeader(
+                      label: t.dispatchIncoming,
+                      count: _others.length,
+                    ),
+                    const SizedBox(height: 10),
+                    if (!_loading && _error == null) ...[
+                      if (_others.isEmpty)
+                        _EmptyState(
+                          message: t.dispatchNoOrders,
+                          action: t.dispatchRefresh,
+                          onAction: _load,
+                        )
+                      else
+                        for (final order in _others) ...[
+                          _DispatchOrderCard(
+                            strings: t,
+                            order: order,
+                            rider: _rider,
+                            busy: _busy,
+                            onAdvance: () => _advance(order),
+                            onAssign: () => _assignRider(order),
+                            onSimulateGps: () => _simulateGps(order),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                    ],
                   ],
                 ),
               ),
@@ -642,6 +712,20 @@ class _RiderCard extends StatelessWidget {
                         color: AppColors.white,
                       ),
                     ),
+                    if (assigned != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '${assigned.city} · '
+                        '${assigned.usesApp ? strings.dispatchUsesApp : strings.dispatchPhoneOnly}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFB6BCC5),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -663,8 +747,10 @@ class _RiderCard extends StatelessWidget {
                 child: Text(
                   assigned == null
                       ? '—'
-                      : '${assigned.latitude.toStringAsFixed(4)}, '
-                          '${assigned.longitude.toStringAsFixed(4)}',
+                      : assigned.usesApp
+                          ? '${assigned.latitude.toStringAsFixed(4)}, '
+                              '${assigned.longitude.toStringAsFixed(4)}'
+                          : assigned.phone,
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -907,6 +993,7 @@ class _DispatchOrderCard extends StatelessWidget {
                   child: SizedBox(
                     height: 42,
                     child: OutlinedButton(
+                      key: ValueKey('dispatch-assign-${order.id}'),
                       onPressed: busy ? null : onAssign,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.ink,
@@ -984,6 +1071,226 @@ class _MiniProgress extends StatelessWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// A card for one delivery assigned to the selected rider: what to collect,
+/// who to call, and the single next action for that status.
+class _RiderOrderCard extends StatelessWidget {
+  const _RiderOrderCard({
+    required this.strings,
+    required this.order,
+    required this.busy,
+    required this.onStep,
+    required this.onCall,
+  });
+
+  final GazStrings strings;
+  final Order order;
+  final bool busy;
+  final VoidCallback onStep;
+  final VoidCallback? onCall;
+
+  String? get _action => switch (order.status) {
+        OrderStatus.pending || OrderStatus.confirmed =>
+          strings.dispatchConfirmPickup,
+        OrderStatus.pickedUp => strings.dispatchStartDelivery,
+        OrderStatus.enRoute || OrderStatus.arrived =>
+          strings.dispatchCompleteDelivery,
+        _ => null,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final action = _action;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.line),
+        boxShadow: softShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  order.code,
+                  style: AppText.cardTitle.copyWith(fontSize: 12.5),
+                ),
+              ),
+              if (!order.isTracked)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.canvas,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.line),
+                  ),
+                  child: Text(
+                    strings.dispatchNoGps,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.flameSoft,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  strings.statusLabel(order.status),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.flame,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${order.hasGas ? order.itemLabel : strings.extrasOnly} · '
+            '${order.zoneName}',
+            style: AppText.label.copyWith(color: AppColors.ink),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            order.landmark,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.label,
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(fcfa(order.totalFcfa), style: AppText.price),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  strings.dispatchCollect,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.label,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  strings.paymentLabel(order.paymentMethod),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: AppText.label.copyWith(fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _MiniProgress(status: order.status),
+          const SizedBox(height: 12),
+          if (onCall != null) ...[
+            SizedBox(
+              height: 44,
+              child: OutlinedButton.icon(
+                key: ValueKey('rider-call-${order.id}'),
+                onPressed: busy ? null : onCall,
+                icon: const Icon(Icons.call_rounded, size: 16),
+                label: Text(
+                  strings.dispatchCallCustomer,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.cashGreenDeep,
+                  side: const BorderSide(color: Color(0xFFBFE7CE)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (action != null)
+            SizedBox(
+              height: 50,
+              child: FilledButton(
+                key: ValueKey('rider-step-${order.id}'),
+                onPressed: busy ? null : onStep,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.ink,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: Text(
+                  action,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.label, required this.count});
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(child: Text(label, style: AppText.sectionTitle)),
+        if (count > 0)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.flameSoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '$count',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.flame,
+              ),
+            ),
+          ),
       ],
     );
   }

@@ -103,6 +103,14 @@ class SupabaseGasRepository implements GasRepository {
   }
 
   @override
+  Future<void> confirmDelivery(String orderId) async {
+    await _client.rpc(
+      'guest_confirm_delivery',
+      params: {'p_order_id': orderId},
+    );
+  }
+
+  @override
   Future<Order> createOrder(Order draft) async {
     final neighborhood = draft.zoneName.replaceAll(' Zone', '').trim();
     final city = await _cityFor(neighborhood);

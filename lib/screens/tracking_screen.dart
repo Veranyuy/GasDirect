@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/order_refresh.dart';
 import '../utils/payment_phone.dart';
+import '../utils/phone_call.dart';
 import '../widgets/gaz_top_bar.dart';
 import '../widgets/map_backdrop.dart';
 import '../widgets/payment_badge.dart';
@@ -26,12 +27,26 @@ class TrackingScreen extends StatelessWidget {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// `tel:` when the number is published (phone-call deliveries only).
+  Future<void> _callRider(BuildContext context, Rider rider) async {
+    final t = GazScope.of(context).t;
+    if (rider.phone.isEmpty) {
+      _notify(context, t.calling(rider.name));
+      return;
+    }
+    if (!await callPhone(rider.phone) && context.mounted) {
+      _notify(context, t.callUnavailable);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = GazScope.of(context);
     final t = state.t;
     final live = state.orderById(order.id) ?? order;
     final rider = live.rider;
+    // A phone-call rider has no live GPS: the map is replaced by a status card.
+    final phoneDispatch = !live.isTracked;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -71,7 +86,15 @@ class TrackingScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Expanded(
-              child: Stack(
+              child: phoneDispatch
+                  ? _PhoneDeliveryBody(
+                      strings: t,
+                      order: live,
+                      onCall: rider == null || rider.phone.isEmpty
+                          ? null
+                          : () => _callRider(context, rider),
+                    )
+                  : Stack(
                 children: [
                   const Positioned.fill(
                     child: MapBackdrop(showRoute: true, showLabels: false),
@@ -128,9 +151,7 @@ class TrackingScreen extends StatelessWidget {
               status: live.status,
               rider: rider,
               address: live.landmark,
-              onCall: rider == null
-                  ? null
-                  : () => _notify(context, t.calling(rider.name)),
+              onCall: rider == null ? null : () => _callRider(context, rider),
               onShare: () => _notify(context, t.statusShared),
             ),
           ],
@@ -410,7 +431,7 @@ class _PaymentStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          PaymentBadge(order: order),
+          Flexible(child: PaymentBadge(order: order)),
         ],
       ),
     );
@@ -922,6 +943,198 @@ class _InfoRow extends StatelessWidget {
               color: AppColors.ink,
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Reassuring status card for a delivery handled by phone.
+///
+/// There is no live map and no rider GPS to plot, so the customer sees the
+/// rider's name, plate and phone number, a one-tap call and - once the rider is
+/// on the way - the button that closes the delivery.
+class _PhoneDeliveryBody extends StatefulWidget {
+  const _PhoneDeliveryBody({
+    required this.strings,
+    required this.order,
+    required this.onCall,
+  });
+
+  final GazStrings strings;
+  final Order order;
+  final VoidCallback? onCall;
+
+  @override
+  State<_PhoneDeliveryBody> createState() => _PhoneDeliveryBodyState();
+}
+
+class _PhoneDeliveryBodyState extends State<_PhoneDeliveryBody> {
+  bool _busy = false;
+
+  Future<void> _confirm() async {
+    final state = GazScope.of(context);
+    final t = state.t;
+    setState(() => _busy = true);
+    final ok = await state.confirmOrderDelivered(widget.order);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(ok ? t.confirmReceivedDone : t.confirmReceivedFailed),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.strings;
+    final order = widget.order;
+    final rider = order.rider;
+    final delivered = order.status == OrderStatus.delivered;
+    final canConfirm = !delivered &&
+        (order.status == OrderStatus.enRoute ||
+            order.status == OrderStatus.arrived);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.line),
+            boxShadow: softShadow,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    color: delivered
+                        ? AppColors.cashGreen
+                        : AppColors.flameSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    delivered
+                        ? Icons.check_rounded
+                        : Icons.two_wheeler_rounded,
+                    size: 28,
+                    color: delivered
+                        ? AppColors.cashGreenDeep
+                        : AppColors.flame,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                delivered ? t.deliveredEnjoy : t.orderSentTitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                  height: 1.25,
+                ),
+              ),
+              if (rider != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '${rider.name} · ${rider.bikePlate}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkMuted,
+                  ),
+                ),
+              ],
+              if (!delivered) ...[
+                const SizedBox(height: 10),
+                Text(
+                  t.orderSentHelper,
+                  textAlign: TextAlign.center,
+                  style: AppText.label.copyWith(height: 1.4),
+                ),
+              ],
+              if (!delivered && widget.onCall != null) ...[
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 52,
+                  child: FilledButton.icon(
+                    key: const ValueKey('call-rider'),
+                    onPressed: widget.onCall,
+                    icon: const Icon(Icons.call_rounded, size: 19),
+                    label: Text(t.callRider),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.cashGreenDeep,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (canConfirm) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 52,
+                  child: FilledButton(
+                    key: const ValueKey('confirm-received'),
+                    onPressed: _busy ? null : _confirm,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.ink,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: _busy
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.white,
+                            ),
+                          )
+                        : Text(t.confirmReceived),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const Icon(
+              Icons.info_outline_rounded,
+              size: 14,
+              color: AppColors.inkFaint,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                t.noLiveMap,
+                style: AppText.label.copyWith(fontSize: 11.5),
+              ),
+            ),
+          ],
         ),
       ],
     );

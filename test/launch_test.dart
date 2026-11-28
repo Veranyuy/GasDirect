@@ -41,6 +41,9 @@ class _SnapshotRepo implements GasRepository {
     required String phone,
   }) async =>
       null;
+
+  @override
+  Future<void> confirmDelivery(String orderId) async {}
 }
 
 Order _cachedOrder() => Order(
