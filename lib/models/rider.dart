@@ -42,9 +42,13 @@ class Rider {
     this.latitude = 4.152,
     this.longitude = 9.296,
     this.isOnline = true,
+    this.distributorId = '',
   });
 
   final String id;
+
+  /// `riders.distributor_id`: the depot this rider rides for.
+  final String distributorId;
   final String name;
 
   /// `riders.bike_plate` — the plate printed on the bike or tricycle.
@@ -110,6 +114,7 @@ class Rider {
     RiderApproval? approvalStatus,
     String? vehicleType,
     String? idNumber,
+    String? distributorId,
   }) =>
       Rider(
         id: id,
@@ -126,6 +131,7 @@ class Rider {
         latitude: latitude ?? this.latitude,
         longitude: longitude ?? this.longitude,
         isOnline: isOnline ?? this.isOnline,
+        distributorId: distributorId ?? this.distributorId,
       );
 
   factory Rider.fromJson(Map<String, dynamic> json) => Rider(
@@ -149,6 +155,7 @@ class Rider {
             (json['longitude'] as num?)?.toDouble() ??
             9.296,
         isOnline: json['is_online'] as bool? ?? true,
+        distributorId: json['distributor_id'] as String? ?? '',
       );
 
   Map<String, dynamic> toJson() => {
@@ -166,6 +173,7 @@ class Rider {
         'current_lat': latitude,
         'current_lng': longitude,
         'is_online': isOnline,
+        'distributor_id': distributorId,
       };
 }
 

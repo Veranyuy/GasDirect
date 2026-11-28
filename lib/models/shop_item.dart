@@ -26,9 +26,13 @@ class ShopItem {
     required this.isAvailable,
     required this.sortOrder,
     this.imageUrl,
+    this.distributorId = '',
   });
 
   final String id;
+
+  /// `shop_items.distributor_id`: the depot that stocks this item.
+  final String distributorId;
   final String nameEn;
   final String nameFr;
 
@@ -54,6 +58,7 @@ class ShopItem {
     bool? isAvailable,
     int? sortOrder,
     String? imageUrl,
+    String? distributorId,
   }) =>
       ShopItem(
         id: id,
@@ -65,6 +70,7 @@ class ShopItem {
         isAvailable: isAvailable ?? this.isAvailable,
         sortOrder: sortOrder ?? this.sortOrder,
         imageUrl: imageUrl ?? this.imageUrl,
+        distributorId: distributorId ?? this.distributorId,
       );
 
   Map<String, dynamic> toJson() => {
@@ -77,6 +83,7 @@ class ShopItem {
         'is_available': isAvailable,
         'sort_order': sortOrder,
         'image_url': imageUrl,
+        'distributor_id': distributorId,
       };
 
   factory ShopItem.fromJson(Map<String, dynamic> json) {
@@ -91,6 +98,7 @@ class ShopItem {
       isAvailable: json['is_available'] as bool? ?? false,
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
       imageUrl: image.isEmpty ? null : image,
+      distributorId: json['distributor_id'] as String? ?? '',
     );
   }
 }

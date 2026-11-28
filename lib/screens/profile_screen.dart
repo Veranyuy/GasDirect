@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/payment_phone.dart';
+import '../widgets/distributor_status_card.dart';
 import '../widgets/profile_photo_sheet.dart';
 import '../widgets/rider_status_card.dart';
 import 'admin_sign_in_screen.dart';
@@ -337,6 +338,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           // signed-in customers, then the stored verdict and the workspace.
           const SizedBox(height: 14),
           const RiderStatusCard(),
+          // Distributor programme: signed-in customers can register a depot and
+          // open its portal once the platform approves it.
+          const SizedBox(height: 14),
+          const DistributorStatusCard(),
           // Admin-only. A customer never has an identity, so this subtree -
           // and the word "Admin" - is absent from their profile entirely.
           if (state.isAdmin) ...[

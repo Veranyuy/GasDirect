@@ -85,6 +85,7 @@ class Order {
     this.city = '',
     this.rawStatus = '',
     this.isTracked = true,
+    this.distributorId = '',
   });
 
   final String id;
@@ -132,6 +133,9 @@ class Order {
   /// sees a status card with the rider's phone number instead of a live map.
   final bool isTracked;
 
+  /// `orders.distributor_id`: the depot that fulfils this order.
+  final String distributorId;
+
   bool get needsConfirmation =>
       rawStatus == 'confirming' || rawStatus == 'pending';
 
@@ -166,6 +170,7 @@ class Order {
     String? rawStatus,
     String? city,
     bool? isTracked,
+    String? distributorId,
   }) =>
       Order(
         id: id,
@@ -188,6 +193,7 @@ class Order {
         city: city ?? this.city,
         rawStatus: rawStatus ?? this.rawStatus,
         isTracked: isTracked ?? this.isTracked,
+        distributorId: distributorId ?? this.distributorId,
         riderId: riderId ?? this.riderId,
         rider: rider ?? this.rider,
         accessories: accessories,
@@ -210,6 +216,7 @@ class Order {
         'city': city,
         'raw_status': rawStatus,
         'is_tracked': isTracked,
+        'distributor_id': distributorId,
         'status': status.id,
         'created_at': createdAt.toIso8601String(),
         'rider_id': riderId ?? rider?.id,
@@ -238,6 +245,7 @@ class Order {
         city: json['city'] as String? ?? '',
         rawStatus: json['raw_status'] as String? ?? '',
         isTracked: json['is_tracked'] as bool? ?? true,
+        distributorId: json['distributor_id'] as String? ?? '',
         riderId: json['rider_id'] as String?,
         createdAt:
             DateTime.tryParse(json['created_at'] as String? ?? '') ??

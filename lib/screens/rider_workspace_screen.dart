@@ -8,6 +8,7 @@ import '../models/payment_status.dart';
 import '../models/rider.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/payment_phone.dart';
 import '../utils/format.dart';
 import '../utils/phone_call.dart';
 import '../widgets/gaz_top_bar.dart';
@@ -89,11 +90,16 @@ class _RiderWorkspaceScreenState extends State<RiderWorkspaceScreen> {
     } on RiderException catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
-      _snack(
-        error.failure == RiderFailure.unavailable
-            ? state.t.riderJobsFailed
-            : state.t.dispatchUpdateFailed,
-      );
+      _snack(switch (error.failure) {
+        // The server refused the change itself; only a refreshed order helps.
+        RiderFailure.rejected => state.t.riderStepRejected,
+        RiderFailure.unavailable => state.t.dispatchUpdateFailed,
+        RiderFailure.notSignedIn ||
+        RiderFailure.alreadyRegistered ||
+        RiderFailure.invalid ||
+        RiderFailure.notApproved =>
+          state.t.dispatchUpdateFailed,
+      });
     } catch (error) {
       debugPrint('GazDirect: rider step failed ($error)');
       if (!mounted) return;
@@ -119,7 +125,18 @@ class _RiderWorkspaceScreenState extends State<RiderWorkspaceScreen> {
 
   Future<void> _call(String phone) async {
     final t = GazScope.of(context).t;
-    if (!await callPhone(phone) && mounted) _snack(t.callUnavailable);
+    final result = await callPhone(phone);
+    if (!mounted) return;
+    switch (result) {
+      case PhoneCallResult.diallerOpened:
+        return;
+      // A browser cannot confirm the dialler opened, so show the number where
+      // the rider can still read it out or dial it by hand.
+      case PhoneCallResult.noDialler:
+        _snack(t.callNoDialler(PaymentPhone.pretty(phone)));
+      case PhoneCallResult.unavailable:
+        _snack(t.callUnavailable);
+    }
   }
 
   @override

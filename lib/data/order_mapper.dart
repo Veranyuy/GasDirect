@@ -43,6 +43,7 @@ Order orderFromRow(Map<String, dynamic> row) {
     city: row['city'] as String? ?? '',
     rawStatus: row['order_status'] as String? ?? '',
     isTracked: row['is_tracked'] as bool? ?? true,
+    distributorId: row['distributor_id'] as String? ?? '',
     riderId: row['rider_id'] as String?,
     createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
         DateTime.now(),
@@ -80,6 +81,7 @@ Order orderFromRiderJob(Map<String, dynamic> row) {
     city: row['city'] as String? ?? '',
     rawStatus: row['order_status'] as String? ?? '',
     isTracked: row['is_tracked'] as bool? ?? true,
+    distributorId: row['distributor_id'] as String? ?? '',
     riderId: row['rider_id'] as String?,
     createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
         DateTime.now(),
@@ -112,6 +114,7 @@ GasProduct gasProductFromRow(Map<String, dynamic> row, {bool isTopPick = false})
     cylinderValue: accent,
     isLastOrdered: isTopPick,
     isAvailable: row['is_available'] as bool? ?? true,
+    distributorId: row['distributor_id'] as String? ?? '',
   );
 }
 
@@ -128,6 +131,8 @@ DeliveryZone deliveryZoneFromRow(Map<String, dynamic> row) {
     feeFcfa: (row['delivery_fee_fcfa'] as num).toInt(),
     latitude: (row['latitude'] as num?)?.toDouble() ?? 4.148,
     longitude: (row['longitude'] as num?)?.toDouble() ?? 9.293,
+    city: city,
+    distributorId: row['distributor_id'] as String? ?? '',
   );
 }
 

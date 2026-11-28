@@ -42,6 +42,17 @@ const Rider pendingRider = Rider(
 );
 
 class _FakeAuth implements AuthGateway {
+  _FakeAuth({this.profile = AccountProfile.empty});
+
+  /// What the account already has on file, as sign-up metadata would hold it.
+  final AccountProfile profile;
+
+  @override
+  Future<AccountProfile> accountProfile() async => profile;
+
+  @override
+  Future<void> savePreferredCity(String city) async {}
+
   @override
   Future<AuthAccount> signIn({
     required String email,
@@ -185,6 +196,38 @@ void main() {
     expect(find.byKey(const ValueKey('rider-open-workspace')), findsNothing);
   });
 
+  testWidgets('the form starts from the name and phone the account has on file',
+      (tester) async {
+    final state = AppState(
+      demoMode: true,
+      riders: MockRiderGateway(),
+      auth: _FakeAuth(
+        profile: const AccountProfile(
+          name: 'Ama N.',
+          phone: '+237 677 12 34 56',
+        ),
+      ),
+    );
+    addTearDown(state.dispose);
+    await state.signInAccount(
+      email: 'ama@example.com',
+      password: 'secret123',
+    );
+
+    await _pump(tester, state, const Scaffold(body: ProfileScreen()));
+    await tester.tap(find.byKey(const ValueKey('rider-apply')));
+    await tester.pumpAndSettle();
+
+    final name = tester.widget<TextField>(
+      find.byKey(const ValueKey('rider-apply-name')),
+    );
+    final phone = tester.widget<TextField>(
+      find.byKey(const ValueKey('rider-apply-phone')),
+    );
+    expect(name.controller!.text, 'Ama N.');
+    expect(phone.controller!.text, '6 77 12 34 56');
+  });
+
   testWidgets('an approved rider is offered the workspace from Profile',
       (tester) async {
     final state = AppState(
@@ -203,6 +246,77 @@ void main() {
     expect(find.text('Approved'), findsOneWidget);
     expect(find.byKey(const ValueKey('rider-open-workspace')), findsOneWidget);
     expect(find.byKey(const ValueKey('rider-apply')), findsNothing);
+  });
+
+  testWidgets('an approved phone-only rider gets the roster card, no workspace',
+      (tester) async {
+    const phoneOnlyRider = Rider(
+      id: 'rider-self-3',
+      userId: 'account-3',
+      name: 'Paul T.',
+      bikePlate: 'SW 882 CD',
+      phone: '+237699112233',
+      city: 'Buea',
+      usesApp: false,
+      approvalStatus: RiderApproval.approved,
+      isOnline: true,
+    );
+    final state = AppState(
+      demoMode: true,
+      riders: MockRiderGateway(profile: phoneOnlyRider),
+      auth: _FakeAuth(),
+    );
+    addTearDown(state.dispose);
+    await state.signInAccount(
+      email: 'paul@example.com',
+      password: 'secret123',
+    );
+
+    await _pump(tester, state, const Scaffold(body: ProfileScreen()));
+
+    // Approved, but dispatched by phone: the card says where jobs arrive and
+    // offers nothing to open.
+    expect(find.text('Approved'), findsOneWidget);
+    expect(
+      find.text(
+        'You are on the roster. Dispatch will call you with each delivery — '
+        'no app updates needed.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Phone-call only'), findsWidgets);
+    expect(find.byKey(const ValueKey('rider-open-workspace')), findsNothing);
+    expect(find.byKey(const ValueKey('rider-apply')), findsNothing);
+  });
+
+  test('an approved phone-only rider has no jobs in the app', () async {
+    const phoneOnlyRider = Rider(
+      id: 'rider-self-4',
+      userId: 'account-4',
+      name: 'Paul T.',
+      bikePlate: 'SW 882 CD',
+      phone: '+237699112233',
+      city: 'Buea',
+      usesApp: false,
+      approvalStatus: RiderApproval.approved,
+    );
+    final gateway = MockRiderGateway(
+      profile: phoneOnlyRider,
+      orders: [_order(rider: phoneOnlyRider)],
+    );
+
+    // Mirrors `rider_jobs()` and the `rider advances own delivery` policy, which
+    // both require `uses_app`: dispatch owns the status, not the rider.
+    await expectLater(
+      gateway.jobs(),
+      throwsA(
+        isA<RiderException>().having(
+          (error) => error.failure,
+          'failure',
+          RiderFailure.notApproved,
+        ),
+      ),
+    );
   });
 
   testWidgets('an admin approves a pending application in the Riders tab',

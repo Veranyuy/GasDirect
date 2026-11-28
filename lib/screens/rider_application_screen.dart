@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../data/rider_service.dart';
+import '../l10n/market_strings.dart';
+import '../models/distributor.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
@@ -25,6 +27,9 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
   final TextEditingController _idNumber = TextEditingController();
 
   String _city = 'Buea';
+  String? _distributorId;
+  List<Distributor> _depots = const [];
+  bool _depotsLoading = false;
   String _vehicleType = 'motorbike';
   bool _usesApp = true;
   bool _prefilled = false;
@@ -39,6 +44,39 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
     final state = GazScope.of(context);
     _name.text = state.customerName;
     _phone.text = PaymentPhone.pretty(state.paymentPhone);
+    _adoptAccountProfile(state);
+    _loadDepots(state);
+  }
+
+  /// Approved depots in the rider's city: a rider can only join a depot in
+  /// their own city, and the database refuses anything else.
+  Future<void> _loadDepots(AppState state) async {
+    setState(() => _depotsLoading = true);
+    final depots = await state.distributorsInCity(_city);
+    if (!mounted) return;
+    setState(() {
+      _depots = depots;
+      _depotsLoading = false;
+      if (!depots.any((depot) => depot.id == _distributorId)) {
+        _distributorId = depots.isEmpty ? null : depots.first.id;
+      }
+    });
+  }
+
+  /// Fills the name and phone the account carries from sign-up when this
+  /// device has neither. Anything already in the fields wins.
+  Future<void> _adoptAccountProfile(AppState state) async {
+    final profile = await state.accountProfile();
+    if (!mounted) return;
+    if (profile.name.isEmpty && profile.phone.isEmpty) return;
+    setState(() {
+      if (_name.text.trim().isEmpty && profile.name.isNotEmpty) {
+        _name.text = profile.name;
+      }
+      if (_phone.text.trim().isEmpty && profile.phone.isNotEmpty) {
+        _phone.text = PaymentPhone.pretty(profile.phone);
+      }
+    });
   }
 
   @override
@@ -62,7 +100,8 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
     if (_name.text.trim().length < 2 ||
         !PaymentPhone.isCameroonNumber(_phone.text) ||
         _plate.text.trim().isEmpty ||
-        _idNumber.text.trim().isEmpty) {
+        _idNumber.text.trim().isEmpty ||
+        _distributorId == null) {
       setState(() => _error = t.riderApplicationInvalid);
       return;
     }
@@ -81,6 +120,7 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
           plateNumber: _plate.text,
           idNumber: _idNumber.text,
           usesApp: _usesApp,
+          distributorId: _distributorId ?? '',
         ),
       );
       if (!mounted) return;
@@ -96,6 +136,7 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
           RiderFailure.alreadyRegistered => t.riderApplicationExists,
           RiderFailure.notSignedIn => t.riderSignInRequired,
           RiderFailure.invalid => t.riderApplicationInvalid,
+          RiderFailure.rejected ||
           RiderFailure.notApproved ||
           RiderFailure.unavailable =>
             t.riderApplicationFailed,
@@ -152,18 +193,54 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
                       isDense: true,
                     ),
                     items: [
-                      DropdownMenuItem(value: 'Buea', child: Text(t.cityBuea)),
-                      DropdownMenuItem(
-                        value: 'Limbe',
-                        child: Text(t.cityLimbe),
-                      ),
+                      for (final city in kServiceCities)
+                        DropdownMenuItem(value: city, child: Text(city)),
                     ],
                     onChanged: _busy
                         ? null
                         : (value) {
-                            if (value != null) setState(() => _city = value);
+                            if (value == null || value == _city) return;
+                            setState(() {
+                              _city = value;
+                              _distributorId = null;
+                            });
+                            _loadDepots(state);
                           },
                   ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('rider-apply-depot'),
+                    initialValue: _distributorId,
+                    decoration: InputDecoration(
+                      labelText:
+                          MarketStrings(state.language).depotLabel,
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final depot in _depots)
+                        DropdownMenuItem(
+                          value: depot.id,
+                          child: Text(
+                            depot.businessName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: _busy || _depotsLoading
+                        ? null
+                        : (value) => setState(() => _distributorId = value),
+                  ),
+                  if (_depots.isEmpty && !_depotsLoading)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, left: 2),
+                      child: Text(
+                        MarketStrings(state.language).noDepotsIn(_city),
+                        style: AppText.label.copyWith(
+                          fontSize: 10.5,
+                          color: const Color(0xFF8A5A00),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     key: const ValueKey('rider-apply-vehicle'),

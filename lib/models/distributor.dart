@@ -1,0 +1,244 @@
+/// The four cities GazDirect serves. The accent is stored exactly like this in
+/// `distributors.city`, so it is also the value sent to the database.
+const List<String> kServiceCities = ['Buea', 'Limbe', 'Douala', 'Yaoundé'];
+
+/// Where a distributor stands with the platform owner.
+enum DistributorApproval {
+  pending('pending'),
+  approved('approved'),
+  rejected('rejected'),
+  suspended('suspended');
+
+  const DistributorApproval(this.id);
+
+  /// Value stored in `distributors.approval_status`.
+  final String id;
+
+  bool get isApproved => this == DistributorApproval.approved;
+
+  static DistributorApproval fromId(String? id) => switch (id) {
+        'approved' => approved,
+        'rejected' => rejected,
+        'suspended' => suspended,
+        _ => pending,
+      };
+}
+
+/// Row shape for the `distributors` table: one verified local gas depot.
+class Distributor {
+  const Distributor({
+    required this.id,
+    required this.businessName,
+    required this.city,
+    required this.phone,
+    this.ownerUserId,
+    this.neighborhood = '',
+    this.depotAddress = '',
+    this.logoUrl,
+    this.registrationNumber,
+    this.brandsCarried = const [],
+    this.approvalStatus = DistributorApproval.pending,
+    this.isOpen = true,
+    this.rating = 5.0,
+    this.commissionRate = 0.05,
+    this.createdAt,
+  });
+
+  final String id;
+  final String businessName;
+  final String city;
+  final String phone;
+  final String? ownerUserId;
+  final String neighborhood;
+  final String depotAddress;
+  final String? logoUrl;
+  final String? registrationNumber;
+  final List<String> brandsCarried;
+  final DistributorApproval approvalStatus;
+  final bool isOpen;
+  final double rating;
+
+  /// Share of each delivered order the platform keeps (`0.05` = 5%).
+  final double commissionRate;
+  final DateTime? createdAt;
+
+  bool get isApproved => approvalStatus.isApproved;
+
+  /// Customers can order from an approved, open depot only.
+  bool get canSell => isApproved && isOpen;
+
+  String get locationLabel =>
+      neighborhood.trim().isEmpty ? city : '$neighborhood, $city';
+
+  String get brandsLabel => brandsCarried.join(' · ');
+
+  Distributor copyWith({
+    String? businessName,
+    String? city,
+    String? neighborhood,
+    String? depotAddress,
+    String? phone,
+    String? logoUrl,
+    String? registrationNumber,
+    List<String>? brandsCarried,
+    DistributorApproval? approvalStatus,
+    bool? isOpen,
+    double? rating,
+    double? commissionRate,
+  }) =>
+      Distributor(
+        id: id,
+        businessName: businessName ?? this.businessName,
+        city: city ?? this.city,
+        phone: phone ?? this.phone,
+        ownerUserId: ownerUserId,
+        neighborhood: neighborhood ?? this.neighborhood,
+        depotAddress: depotAddress ?? this.depotAddress,
+        logoUrl: logoUrl ?? this.logoUrl,
+        registrationNumber: registrationNumber ?? this.registrationNumber,
+        brandsCarried: brandsCarried ?? this.brandsCarried,
+        approvalStatus: approvalStatus ?? this.approvalStatus,
+        isOpen: isOpen ?? this.isOpen,
+        rating: rating ?? this.rating,
+        commissionRate: commissionRate ?? this.commissionRate,
+        createdAt: createdAt,
+      );
+
+  factory Distributor.fromJson(Map<String, dynamic> json) => Distributor(
+        id: json['id'] as String,
+        businessName: json['business_name'] as String? ?? '',
+        city: json['city'] as String? ?? '',
+        phone: json['phone'] as String? ?? '',
+        ownerUserId: json['owner_user_id'] as String?,
+        neighborhood: json['neighborhood'] as String? ?? '',
+        depotAddress: json['depot_address'] as String? ?? '',
+        logoUrl: json['logo_url'] as String?,
+        registrationNumber: json['registration_number'] as String?,
+        brandsCarried: switch (json['brands_carried']) {
+          List<dynamic> list => [
+              for (final brand in list)
+                if (brand is String) brand,
+            ],
+          String text when text.isNotEmpty => [text],
+          _ => const [],
+        },
+        approvalStatus:
+            DistributorApproval.fromId(json['approval_status'] as String?),
+        isOpen: json['is_open'] as bool? ?? true,
+        rating: (json['rating'] as num?)?.toDouble() ?? 5.0,
+        commissionRate: (json['commission_rate'] as num?)?.toDouble() ?? 0.05,
+        createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'business_name': businessName,
+        'city': city,
+        'phone': phone,
+        'owner_user_id': ownerUserId,
+        'neighborhood': neighborhood,
+        'depot_address': depotAddress,
+        'logo_url': logoUrl,
+        'registration_number': registrationNumber,
+        'brands_carried': brandsCarried,
+        'approval_status': approvalStatus.id,
+        'is_open': isOpen,
+        'rating': rating,
+        'commission_rate': commissionRate,
+        'created_at': createdAt?.toIso8601String(),
+      };
+}
+
+/// What the "Register as a Gas Distributor" form collects.
+class DistributorApplication {
+  const DistributorApplication({
+    required this.businessName,
+    required this.city,
+    required this.neighborhood,
+    required this.depotAddress,
+    required this.phone,
+    required this.registrationNumber,
+    this.brandsCarried = const [],
+  });
+
+  final String businessName;
+  final String city;
+  final String neighborhood;
+  final String depotAddress;
+  final String phone;
+  final String registrationNumber;
+  final List<String> brandsCarried;
+}
+
+/// The distributor's own cash-on-delivery tally and commission owed.
+class DistributorEarnings {
+  const DistributorEarnings({
+    this.todayOrders = 0,
+    this.todayCashFcfa = 0,
+    this.weekOrders = 0,
+    this.weekCashFcfa = 0,
+    this.todayCommissionFcfa = 0,
+    this.weekCommissionFcfa = 0,
+    this.pendingOrders = 0,
+  });
+
+  final int todayOrders;
+  final int todayCashFcfa;
+  final int weekOrders;
+  final int weekCashFcfa;
+  final int todayCommissionFcfa;
+  final int weekCommissionFcfa;
+  final int pendingOrders;
+
+  static const DistributorEarnings empty = DistributorEarnings();
+
+  factory DistributorEarnings.fromJson(Map<String, dynamic> json) =>
+      DistributorEarnings(
+        todayOrders: (json['today_orders'] as num?)?.toInt() ?? 0,
+        todayCashFcfa: (json['today_cash_fcfa'] as num?)?.toInt() ?? 0,
+        weekOrders: (json['week_orders'] as num?)?.toInt() ?? 0,
+        weekCashFcfa: (json['week_cash_fcfa'] as num?)?.toInt() ?? 0,
+        todayCommissionFcfa:
+            (json['today_commission_fcfa'] as num?)?.toInt() ?? 0,
+        weekCommissionFcfa:
+            (json['week_commission_fcfa'] as num?)?.toInt() ?? 0,
+        pendingOrders: (json['pending_orders'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// One row of `platform_analytics()`: a distributor, a city or the platform.
+class PlatformAnalyticsRow {
+  const PlatformAnalyticsRow({
+    required this.scope,
+    required this.city,
+    required this.ordersCount,
+    required this.gmvFcfa,
+    required this.commissionFcfa,
+    this.distributorId,
+    this.businessName,
+  });
+
+  /// `distributor`, `city` or `platform`.
+  final String scope;
+  final String city;
+  final String? distributorId;
+  final String? businessName;
+  final int ordersCount;
+  final int gmvFcfa;
+  final int commissionFcfa;
+
+  bool get isDistributor => scope == 'distributor';
+  bool get isCity => scope == 'city';
+  bool get isPlatform => scope == 'platform';
+
+  factory PlatformAnalyticsRow.fromJson(Map<String, dynamic> json) =>
+      PlatformAnalyticsRow(
+        scope: json['scope'] as String? ?? 'platform',
+        city: json['city'] as String? ?? '',
+        distributorId: json['distributor_id'] as String?,
+        businessName: json['business_name'] as String?,
+        ordersCount: (json['orders_count'] as num?)?.toInt() ?? 0,
+        gmvFcfa: (json['gmv_fcfa'] as num?)?.toInt() ?? 0,
+        commissionFcfa: (json['commission_fcfa'] as num?)?.toInt() ?? 0,
+      );
+}

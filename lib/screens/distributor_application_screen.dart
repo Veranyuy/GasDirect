@@ -1,0 +1,302 @@
+import 'package:flutter/material.dart';
+
+import '../data/distributor_service.dart';
+import '../l10n/market_strings.dart';
+import '../models/distributor.dart';
+import '../state/app_state.dart';
+import '../theme/app_theme.dart';
+import '../utils/payment_phone.dart';
+import '../widgets/gaz_top_bar.dart';
+
+/// "Register as a Gas Distributor": the depot details the platform owner
+/// reviews. The application always lands pending and the account can only have
+/// one, both enforced by the database.
+class DistributorApplicationScreen extends StatefulWidget {
+  const DistributorApplicationScreen({super.key, required this.initialCity});
+
+  final String initialCity;
+
+  @override
+  State<DistributorApplicationScreen> createState() =>
+      _DistributorApplicationScreenState();
+}
+
+class _DistributorApplicationScreenState
+    extends State<DistributorApplicationScreen> {
+  final TextEditingController _business = TextEditingController();
+  final TextEditingController _neighborhood = TextEditingController();
+  final TextEditingController _landmark = TextEditingController();
+  final TextEditingController _phone = TextEditingController();
+  final TextEditingController _registration = TextEditingController();
+  final TextEditingController _brands =
+      TextEditingController(text: 'Tradex, Total');
+  late String _city = widget.initialCity;
+  bool _saving = false;
+  bool _prefilled = false;
+  String? _error;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_prefilled) return;
+    _prefilled = true;
+    final state = GazScope.of(context);
+    _phone.text = PaymentPhone.pretty(state.paymentPhone);
+    _business.text = state.customerName;
+  }
+
+  @override
+  void dispose() {
+    _business.dispose();
+    _neighborhood.dispose();
+    _landmark.dispose();
+    _phone.dispose();
+    _registration.dispose();
+    _brands.dispose();
+    super.dispose();
+  }
+
+  List<String> get _brandList => [
+        for (final brand in _brands.text.split(','))
+          if (brand.trim().isNotEmpty) brand.trim(),
+      ];
+
+  Future<void> _submit() async {
+    final state = GazScope.of(context);
+    final strings = MarketStrings(state.language);
+    final digits = PaymentPhone.normalize(_phone.text);
+    if (_business.text.trim().length < 2 ||
+        _neighborhood.text.trim().isEmpty ||
+        !PaymentPhone.isCameroonNumber(digits)) {
+      setState(() => _error = strings.applicationInvalid);
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await state.applyAsDistributor(
+        DistributorApplication(
+          businessName: _business.text,
+          city: _city,
+          neighborhood: _neighborhood.text,
+          depotAddress: _landmark.text.trim().isEmpty
+              ? _neighborhood.text.trim()
+              : _landmark.text,
+          phone: digits,
+          registrationNumber: _registration.text,
+          brandsCarried: _brandList,
+        ),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(strings.applicationSent)));
+      Navigator.of(context).pop(true);
+    } on DistributorException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = switch (error.failure) {
+          DistributorFailure.alreadyRegistered => strings.applicationExists,
+          DistributorFailure.invalid => strings.applicationInvalid,
+          _ => strings.applicationFailed,
+        };
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = strings.applicationFailed);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = GazScope.of(context);
+    final strings = MarketStrings(state.language);
+
+    return Scaffold(
+      backgroundColor: AppColors.canvas,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            GazTopBar(title: strings.distributorApplyTitle),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: const BoxDecoration(
+                                color: AppColors.flameSoft,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.storefront_rounded,
+                                size: 19,
+                                color: AppColors.flame,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                strings.distributorApplyTitle,
+                                style: AppText.cardTitle.copyWith(fontSize: 14),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          strings.distributorApplyBody,
+                          style: AppText.label.copyWith(height: 1.45),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _Label(strings.businessName),
+                  TextField(
+                    key: const ValueKey('distributor-business'),
+                    controller: _business,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      hintText: 'Molyko Gas Hub',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _Label(strings.cityLabel),
+                  DropdownButtonFormField<String>(
+                    initialValue: _city,
+                    items: [
+                      for (final city in kServiceCities)
+                        DropdownMenuItem(value: city, child: Text(city)),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _city = value ?? _city),
+                  ),
+                  const SizedBox(height: 12),
+                  _Label(strings.depotNeighborhood),
+                  TextField(
+                    key: const ValueKey('distributor-neighborhood'),
+                    controller: _neighborhood,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(hintText: 'Molyko'),
+                  ),
+                  const SizedBox(height: 12),
+                  _Label(strings.depotLandmark),
+                  TextField(
+                    key: const ValueKey('distributor-landmark'),
+                    controller: _landmark,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      hintText: 'Opposite the market, blue gate',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _Label(strings.businessPhone),
+                  TextField(
+                    key: const ValueKey('distributor-phone'),
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                    decoration: const InputDecoration(hintText: '6XX XX XX XX'),
+                  ),
+                  const SizedBox(height: 12),
+                  _Label(strings.brandsCarried),
+                  TextField(
+                    key: const ValueKey('distributor-brands'),
+                    controller: _brands,
+                    decoration: InputDecoration(hintText: strings.brandsHint),
+                  ),
+                  const SizedBox(height: 12),
+                  _Label(strings.registrationNumber),
+                  TextField(
+                    key: const ValueKey('distributor-registration'),
+                    controller: _registration,
+                    decoration: const InputDecoration(hintText: 'NIU / RCCM'),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _error!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFB3261E),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton(
+                      key: const ValueKey('submit-distributor'),
+                      onPressed: _saving ? null : _submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.flame,
+                        textStyle: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      child: _saving
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.4,
+                                color: AppColors.white,
+                              ),
+                            )
+                          : Text(strings.submitApplication),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5, left: 2),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: AppColors.inkMuted,
+        ),
+      ),
+    );
+  }
+}

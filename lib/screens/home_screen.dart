@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/market_strings.dart';
+import '../models/distributor.dart';
 import '../models/gas_product.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
+import '../widgets/city_selector.dart';
 import '../widgets/cylinder_art.dart';
 import '../widgets/estimate_disclaimer.dart';
+import '../widgets/market_ui.dart';
 import '../widgets/gas_depletion_card.dart';
 import '../widgets/language_toggle.dart';
 import '../widgets/map_backdrop.dart';
 import '../widgets/shop_item_image.dart';
 import 'checkout_screen.dart';
+import 'distributor_screen.dart';
 import '../models/shop_item.dart';
 import 'admin_sign_in_screen.dart';
 import 'dispatch_screen.dart';
@@ -82,6 +87,30 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Opens a depot's storefront, asking first when the cart belongs to
+  /// another depot.
+  Future<void> _openDepot(Distributor depot) async {
+    final state = GazScope.of(context);
+    if (state.cartSwitchesDistributor) {
+      final previous = state.selectedDistributor?.businessName ?? '';
+      final proceed = await confirmDepotSwitch(
+        context,
+        from: previous,
+        to: depot.businessName,
+      );
+      if (!proceed) return;
+      await state.selectDistributor(depot, clearCart: true);
+    } else {
+      await state.selectDistributor(depot);
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DistributorScreen(distributor: depot),
+      ),
+    );
+  }
+
   void _quickReorder() {
     final state = GazScope.of(context)..reorderLast();
     _openCheckout(state.selectedProduct);
@@ -115,6 +144,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
+          const SizedBox(height: 16),
+          _MarketShelf(onOpen: _openDepot),
           const SizedBox(height: 18),
           if (state.products.isEmpty) ...[
             Padding(
@@ -169,6 +200,191 @@ class _HomeScreenState extends State<HomeScreen> {
             onSeeAll: _openShop,
           ),
           const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+}
+
+/// Verified depots in the selected city, with the depot card the customer taps
+/// to browse that depot's catalogue.
+class _MarketShelf extends StatelessWidget {
+  const _MarketShelf({required this.onOpen});
+
+  final Future<void> Function(Distributor) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = GazScope.of(context);
+    final strings = MarketStrings(state.language);
+    final depots = state.distributors;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            strings.verifiedIn(strings.cityName(state.city)),
+            style: AppText.sectionTitle.copyWith(fontSize: 15),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            strings.marketplaceIntro,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.label.copyWith(fontSize: 11, height: 1.3),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (depots.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: MarketCard(
+              child: MarketEmpty(
+                icon: Icons.storefront_outlined,
+                message: strings.noDepotsIn(strings.cityName(state.city)),
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 190,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              itemCount: depots.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) => _DepotCard(
+                depot: depots[index],
+                selected: state.selectedDistributor?.id == depots[index].id,
+                onOpen: () => onOpen(depots[index]),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _DepotCard extends StatelessWidget {
+  const _DepotCard({
+    required this.depot,
+    required this.selected,
+    required this.onOpen,
+  });
+
+  final Distributor depot;
+  final bool selected;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = GazScope.of(context);
+    final strings = MarketStrings(state.language);
+    final fee = state.selectedDistributor?.id == depot.id
+        ? state.zones.fold<int?>(null, (min, zone) {
+            if (min == null || zone.feeFcfa < min) return zone.feeFcfa;
+            return min;
+          })
+        : null;
+
+    return Container(
+      width: 236,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: selected ? AppColors.flame : AppColors.line,
+          width: selected ? 1.5 : 1,
+        ),
+        boxShadow: softShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  depot.businessName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.cardTitle.copyWith(fontSize: 13),
+                ),
+              ),
+              const SizedBox(width: 6),
+              DepotStatusChip(isOpen: depot.isOpen, strings: strings),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            depot.locationLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.label.copyWith(fontSize: 11),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 5,
+            runSpacing: 4,
+            children: [
+              for (final brand in depot.brandsCarried.take(3))
+                MarketChip(label: brand, background: AppColors.canvas),
+            ],
+          ),
+          const Spacer(),
+          Row(
+            children: [
+              const Icon(
+                Icons.star_rounded,
+                size: 14,
+                color: Color(0xFFE9A93B),
+              ),
+              const SizedBox(width: 3),
+              Text(
+                strings.ratingLabel(depot.rating),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  fee == null
+                      ? depot.city
+                      : strings.startingFee(fee),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.label.copyWith(fontSize: 10.5),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            height: 32,
+            child: FilledButton(
+              key: ValueKey('open-depot-${depot.id}'),
+              onPressed: onOpen,
+              style: FilledButton.styleFrom(
+                backgroundColor: selected ? AppColors.ink : AppColors.flame,
+                padding: EdgeInsets.zero,
+                textStyle: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: Text(strings.viewDepot),
+            ),
+          ),
         ],
       ),
     );
@@ -347,18 +563,11 @@ class _HomeHeader extends StatelessWidget {
                   letterSpacing: -0.4,
                 ),
               ),
-              GestureDetector(
+              // The city pill drives the marketplace; a long press keeps the
+              // hidden ops console entry the old subtitle carried.
+              CitySelector(
                 key: const ValueKey('gazdirect-service-cities'),
-                behavior: HitTestBehavior.opaque,
                 onLongPress: onOpsLongPress,
-                child: Text(
-                  t.serviceCities,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.inkMuted,
-                  ),
-                ),
               ),
             ],
           ),

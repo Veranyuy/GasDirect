@@ -34,8 +34,15 @@ class TrackingScreen extends StatelessWidget {
       _notify(context, t.calling(rider.name));
       return;
     }
-    if (!await callPhone(rider.phone) && context.mounted) {
-      _notify(context, t.callUnavailable);
+    final result = await callPhone(rider.phone);
+    if (!context.mounted) return;
+    switch (result) {
+      case PhoneCallResult.diallerOpened:
+        return;
+      case PhoneCallResult.noDialler:
+        _notify(context, t.callNoDialler(PaymentPhone.pretty(rider.phone)));
+      case PhoneCallResult.unavailable:
+        _notify(context, t.callUnavailable);
     }
   }
 

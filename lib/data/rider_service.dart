@@ -22,6 +22,12 @@ enum RiderFailure {
   /// The rider is pending, rejected or suspended: no workspace yet.
   notApproved,
 
+  /// The server accepted the request but refused the change itself, for
+  /// example `orders_enforce_flow` rejecting a status the order cannot move to
+  /// from where it actually is. Retrying will not help until the order and the
+  /// screen agree again.
+  rejected,
+
   /// The request never reached Supabase, or was refused for another reason.
   unavailable,
 }
@@ -45,6 +51,7 @@ class RiderApplication {
     required this.plateNumber,
     required this.idNumber,
     required this.usesApp,
+    this.distributorId = '',
   });
 
   final String fullName;
@@ -60,6 +67,9 @@ class RiderApplication {
 
   /// True for the smartphone app, false for phone-call dispatch.
   final bool usesApp;
+
+  /// The depot in the rider's own city that they applied to join.
+  final String distributorId;
 }
 
 /// The rider's own end-of-day tally shown above the job list.
@@ -149,6 +159,8 @@ class SupabaseRiderGateway implements RiderGateway {
             'plate_number': plate,
             'id_number': idNumber,
             'uses_app': application.usesApp,
+            if (application.distributorId.isNotEmpty)
+              'distributor_id': application.distributorId,
             'approval_status': 'pending',
             'is_online': false,
           })
@@ -189,6 +201,11 @@ class SupabaseRiderGateway implements RiderGateway {
     try {
       switch (order.status) {
         case OrderStatus.pending:
+          // Dispatch may hand over an order it never confirmed, and
+          // `orders_enforce_flow` accepts only one step per write, so confirm
+          // this order on the way to picking it up.
+          final confirmed = await _step(order, OrderStatus.confirmed);
+          return await _step(confirmed, OrderStatus.pickedUp);
         case OrderStatus.confirmed:
           return await _step(order, OrderStatus.pickedUp);
         case OrderStatus.pickedUp:
@@ -205,6 +222,13 @@ class SupabaseRiderGateway implements RiderGateway {
       }
     } on RiderException {
       rethrow;
+    } on PostgrestException catch (error) {
+      debugPrint('GazDirect: rider step refused (${error.code})');
+      throw RiderException(switch (error.code) {
+        '22000' || '23514' || 'P0001' => RiderFailure.rejected,
+        '42501' => RiderFailure.notApproved,
+        _ => RiderFailure.unavailable,
+      });
     } catch (error) {
       debugPrint('GazDirect: rider step failed ($error)');
       throw const RiderException(RiderFailure.unavailable);
@@ -341,6 +365,7 @@ class MockRiderGateway implements RiderGateway {
       usesApp: application.usesApp,
       approvalStatus: RiderApproval.pending,
       isOnline: false,
+      distributorId: application.distributorId,
     );
     return profile!;
   }
@@ -363,6 +388,10 @@ class MockRiderGateway implements RiderGateway {
     Order next;
     switch (order.status) {
       case OrderStatus.pending:
+        next = order.copyWith(
+          status: OrderStatus.confirmed,
+          rawStatus: OrderStatus.confirmed.id,
+        );
       case OrderStatus.confirmed:
         next = order.copyWith(
           status: OrderStatus.pickedUp,

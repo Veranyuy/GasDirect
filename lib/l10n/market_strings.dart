@@ -1,0 +1,331 @@
+import 'gaz_strings.dart';
+
+/// Copy for the multi-distributor marketplace: the city selector, the depot
+/// storefront, the distributor application and portal, and the platform
+/// console sections. English and French, like [GazStrings].
+class MarketStrings {
+  const MarketStrings(this.language);
+
+  final AppLanguage language;
+
+  bool get isFrench => language == AppLanguage.fr;
+
+  String _s(String en, String fr) => isFrench ? fr : en;
+
+  // City selector ----------------------------------------------------------
+  String get cityLabel => _s('Your city', 'Votre ville');
+  String get chooseCity => _s('Where are you ordering?', 'Où commandez-vous ?');
+  String get chooseCityBody => _s(
+        'GazDirect connects you with verified gas distributors in your city.',
+        'GazDirect vous met en relation avec des distributeurs de gaz vérifiés de votre ville.',
+      );
+  String cityName(String city) => switch (city) {
+        'Limbe' => _s('Limbe', 'Limbe'),
+        'Douala' => _s('Douala', 'Douala'),
+        'Yaoundé' => _s('Yaoundé', 'Yaoundé'),
+        _ => _s('Buea', 'Buea'),
+      };
+
+  // Marketplace ------------------------------------------------------------
+  String verifiedIn(String city) => _s(
+        'Verified distributors in $city',
+        'Distributeurs vérifiés à $city',
+      );
+  String get marketplaceIntro => _s(
+        'Every depot below is verified by GazDirect. Choose one to see its refills, extras and delivery fees.',
+        'Chaque dépôt ci-dessous est vérifié par GazDirect. Choisissez-en un pour voir ses recharges, extras et frais de livraison.',
+      );
+  String get openNow => _s('Open', 'Ouvert');
+  String get closedNow => _s('Closed', 'Fermé');
+  String get verifiedBadge => _s('Verified', 'Vérifié');
+  String startingFee(int fee) =>
+      _s('Delivery from $fee FCFA', 'Livraison dès $fee FCFA');
+  String ratingLabel(double rating) => rating.toStringAsFixed(1);
+  String get viewDepot => _s('View depot', 'Voir le dépôt');
+  String get chooseDepot => _s('Order from this depot', 'Commander ici');
+  String get currentDepot => _s('Currently browsing', 'Dépôt sélectionné');
+  String noDepotsIn(String city) => _s(
+        'No verified distributor in $city yet — we are onboarding local depots now.',
+        'Aucun distributeur vérifié à $city pour le moment — nous intégrons les dépôts locaux.',
+      );
+  String get noDepotCatalogue => _s(
+        'This depot has not published its catalogue yet.',
+        'Ce dépôt n’a pas encore publié son catalogue.',
+      );
+
+  // Cart / depot switching -------------------------------------------------
+  String get oneDepotTitle =>
+      _s('One depot per order', 'Un dépôt par commande');
+  String switchCartBody(String from, String to) => _s(
+        'Your cart has extras from $from. Clear it to order from $to?',
+        'Votre panier contient des extras de $from. Le vider pour commander chez $to ?',
+      );
+  String get keepCart => _s('Keep my cart', 'Garder mon panier');
+  String get switchAndClear => _s('Clear and switch', 'Vider et changer');
+
+  // Depot storefront -------------------------------------------------------
+  String get depotRefills => _s('Cylinder refills', 'Recharges de bouteilles');
+  String get depotExtras =>
+      _s('Shop & extras', 'Boutique & extras');
+  String get chooseNeighborhood =>
+      _s('Your neighbourhood', 'Votre quartier');
+  String get chooseNeighborhoodBody => _s(
+        'Delivery fees are set by this depot.',
+        'Les frais de livraison sont fixés par ce dépôt.',
+      );
+  String get noZonesYet => _s(
+        'This depot has not published delivery zones yet.',
+        'Ce dépôt n’a pas encore publié ses zones de livraison.',
+      );
+  String get depotClosedNotice => _s(
+        'This depot is closed right now. You can browse, but it will not accept the order.',
+        'Ce dépôt est fermé. Vous pouvez parcourir, mais il n’acceptera pas la commande.',
+      );
+  String get brands => _s('Brands', 'Marques');
+  String get depotAddressLabel => _s('Depot', 'Dépôt');
+  String get orderRefill => _s('Order', 'Commander');
+
+  // Distributor application ------------------------------------------------
+  String get distributorApplyTitle =>
+      _s('Become a Gas Distributor', 'Devenir distributeur de gaz');
+  String get distributorApplyCta =>
+      _s('Register as a Gas Distributor', 'Devenir distributeur');
+  String get distributorApplyBody => _s(
+        'Sell gas from your own depot. Add your stock, prices, delivery zones and riders; GazDirect sends you customers and takes a small commission per delivery.',
+        'Vendez du gaz depuis votre dépôt. Ajoutez votre stock, vos prix, vos zones et vos livreurs ; GazDirect vous envoie des clients et prélève une petite commission par livraison.',
+      );
+  String get businessName =>
+      _s('Business / depot name', 'Nom commercial / dépôt');
+  String get businessPhone => _s('Business phone', 'Téléphone du dépôt');
+  String get depotNeighborhood => _s('Neighbourhood', 'Quartier');
+  String get depotLandmark =>
+      _s('Neighbourhood & landmark', 'Quartier et repère');
+  String get registrationNumber =>
+      _s('Business registration / tax ID', 'Numéro d’immatriculation / NIU');
+  String get brandsCarried => _s('Brands carried', 'Marques distribuées');
+  String get brandsHint => _s(
+        'Tradex, Total, SCTM, Bocom…',
+        'Tradex, Total, SCTM, Bocom…',
+      );
+  String get submitApplication =>
+      _s('Send application', 'Envoyer la demande');
+  String get applicationSent => _s(
+        'Application sent — pending super-admin approval',
+        'Demande envoyée — en attente de validation',
+      );
+  String get applicationExists => _s(
+        'This account already runs a distributor.',
+        'Ce compte gère déjà un distributeur.',
+      );
+  String get applicationInvalid => _s(
+        'Fill every field with a valid business phone (9 digits).',
+        'Remplissez tous les champs avec un téléphone valide (9 chiffres).',
+      );
+  String get applicationFailed => _s(
+        'Could not send the application — try again',
+        'Envoi impossible — réessayez',
+      );
+  String get distributorSignInRequired => _s(
+        'Sign in to register a distributor.',
+        'Connectez-vous pour enregistrer un distributeur.',
+      );
+  String get distributorStatusTitle =>
+      _s('Gas distributor', 'Distributeur de gaz');
+  String get statusPending =>
+      _s('Pending super-admin approval', 'En attente de validation');
+  String get statusPendingBody => _s(
+        'The platform owner reviews every depot before it goes live.',
+        'Le propriétaire de la plateforme vérifie chaque dépôt avant sa mise en ligne.',
+      );
+  String get statusApproved =>
+      _s('Approved — open your portal', 'Approuvé — ouvrez votre espace');
+  String get statusApprovedBody => _s(
+        'Your depot is live. Publish prices, zones and riders to start receiving orders.',
+        'Votre dépôt est en ligne. Publiez prix, zones et livreurs pour recevoir des commandes.',
+      );
+  String get statusRejected =>
+      _s('Application rejected', 'Demande refusée');
+  String get statusRejectedBody => _s(
+        'The platform owner could not verify this depot. Contact support to appeal.',
+        'Le propriétaire n’a pas pu vérifier ce dépôt. Contactez le support pour faire appel.',
+      );
+  String get statusSuspended =>
+      _s('Depot suspended', 'Dépôt suspendu');
+  String get statusSuspendedBody => _s(
+        'This depot is paused. Its orders and catalogue are hidden from customers.',
+        'Ce dépôt est suspendu. Ses commandes et son catalogue sont masqués aux clients.',
+      );
+  String get openPortal => _s('Open distributor portal', 'Ouvrir l’espace');
+
+  // Distributor portal -----------------------------------------------------
+  String get portalTitle => _s('Distributor Portal', 'Espace distributeur');
+  String get tabPortalOrders => _s('Orders & Dispatch', 'Commandes');
+  String get tabPortalCatalogue => _s('Gas & Shop', 'Gaz & boutique');
+  String get tabPortalZones => _s('Zones & Fees', 'Zones & frais');
+  String get tabPortalRiders => _s('Riders & Earnings', 'Livreurs & gains');
+  String get depotWithdrawn => _s('Depot withdrawn', 'Dépôt retiré');
+  String get portalNotApproved => _s(
+        'This depot is not approved, so the portal is read-only.',
+        'Ce dépôt n’est pas approuvé : l’espace est en lecture seule.',
+      );
+  String get incomingOrders => _s('Incoming orders', 'Commandes entrantes');
+  String get liveOrders => _s('Live orders', 'Commandes en cours');
+  String get pastOrders => _s('Past orders', 'Commandes passées');
+  String get noPortalOrders => _s(
+        'No order yet. Customers in your city will appear here.',
+        'Aucune commande. Les clients de votre ville apparaîtront ici.',
+      );
+  String get assignRider => _s('Assign rider', 'Assigner un livreur');
+  String get noRidersToAssign => _s(
+        'Add a rider first, in Riders & Earnings.',
+        'Ajoutez d’abord un livreur dans Livreurs & gains.',
+      );
+  String get assigned => _s('Assigned', 'Assigné');
+  String get noRiderAssigned =>
+      _s('No rider assigned', 'Aucun livreur assigné');
+  String get extrasOnlyLabel => _s('Extras only', 'Extras uniquement');
+  String get advanceOrder => _s('Advance', 'Avancer');
+  String get completeOrder =>
+      _s('Delivered — cash collected', 'Livrée — espèces reçues');
+  String get orderAdvanced => _s('Order updated', 'Commande mise à jour');
+  String get orderFailed =>
+      _s('Update failed — try again', 'Mise à jour impossible — réessayez');
+  String get assignmentFailed =>
+      _s('Could not assign — try again', 'Assignation impossible — réessayez');
+  String get customerPhone => _s('Customer', 'Client');
+
+  String get addProduct => _s('Add a cylinder', 'Ajouter une bouteille');
+  String get editProduct => _s('Edit cylinder', 'Modifier la bouteille');
+  String get brandLabel => _s('Brand', 'Marque');
+  String get sizeLabel => _s('Size (kg)', 'Taille (kg)');
+  String get refillPrice => _s('Refill price (FCFA)', 'Prix de recharge (FCFA)');
+  String get available => _s('Available', 'Disponible');
+  String get hidden => _s('Hidden', 'Masqué');
+  String get save => _s('Save', 'Enregistrer');
+  String get saved => _s('Saved', 'Enregistré');
+  String get saveFailed =>
+      _s('Could not save — try again', 'Enregistrement impossible — réessayez');
+  String get invalidValue =>
+      _s('Check the values and try again', 'Vérifiez les valeurs et réessayez');
+  String get noProducts => _s(
+        'No cylinder published yet. Add your first price.',
+        'Aucune bouteille publiée. Ajoutez votre premier prix.',
+      );
+  String get addShopItem => _s('Add a shop item', 'Ajouter un article');
+  String get editShopItem => _s('Edit shop item', 'Modifier l’article');
+  String get itemNameEn => _s('Name (English)', 'Nom (anglais)');
+  String get itemNameFr => _s('Name (French)', 'Nom (français)');
+  String get itemPrice => _s('Price (FCFA)', 'Prix (FCFA)');
+  String get itemStock => _s('Stock', 'Stock');
+  String get photoUrl => _s('Photo', 'Photo');
+  String get choosePhoto => _s('Choose photo', 'Choisir une photo');
+  String get uploadingPhoto => _s('Uploading…', 'Envoi…');
+  String get noShopItems => _s(
+        'No shop item yet. Add accessories or household extras.',
+        'Aucun article. Ajoutez des accessoires ou extras.',
+      );
+  String get noImage => _s('No photo', 'Sans photo');
+  String get addShopItemShort => _s('Add', 'Ajouter');
+  String shopCategory(String category) => switch (category) {
+        'gas_accessory' => _s('Gas accessories', 'Accessoires gaz'),
+        'kitchen' => _s('Kitchen', 'Cuisine'),
+        'household' => _s('Household', 'Maison'),
+        'auto_part' => _s('Car & auto parts', 'Pièces auto'),
+        'general' => _s('Other items', 'Autres articles'),
+        _ => _s('Gas parts', 'Pièces gaz'),
+      };
+
+  String get addZone => _s('Add a neighbourhood', 'Ajouter un quartier');
+  String get zoneName => _s('Neighbourhood', 'Quartier');
+  String get deliveryFee => _s('Delivery fee (FCFA)', 'Frais de livraison (FCFA)');
+  String get delete => _s('Delete', 'Supprimer');
+  String deleteZoneBody(String zone) => _s(
+        'Remove $zone from your delivery zones?',
+        'Retirer $zone de vos zones de livraison ?',
+      );
+  String get noZones => _s(
+        'No delivery zone yet. Add the neighbourhoods you serve.',
+        'Aucune zone. Ajoutez les quartiers que vous desservez.',
+      );
+  String get zoneSaved => _s('Zone saved', 'Zone enregistrée');
+
+  String get approve => _s('Approve', 'Approuver');
+  String get reject => _s('Reject', 'Refuser');
+  String get suspend => _s('Suspend', 'Suspendre');
+  String get reinstate => _s('Reinstate', 'Rétablir');
+  String get pendingRiders =>
+      _s('Applications to your depot', 'Candidatures pour votre dépôt');
+  String get noPendingRiders =>
+      _s('No pending rider application.', 'Aucune candidature en attente.');
+  String get depotRiders => _s('Your riders', 'Vos livreurs');
+  String get noDepotRiders => _s(
+        'No rider yet. Add a phone-call rider or wait for an application.',
+        'Aucun livreur. Ajoutez un livreur par appel ou attendez une candidature.',
+      );
+  String get addPhoneRider =>
+      _s('Add phone-call rider', 'Ajouter un livreur par appel');
+  String get riderName => _s('Full name', 'Nom complet');
+  String get riderPhone => _s('Phone', 'Téléphone');
+  String get riderPlate => _s('Plate number', 'Plaque');
+  String get riderUsesApp => _s('Smartphone app', 'Application smartphone');
+  String get riderPhoneOnly => _s('Phone-call only', 'Par appel seulement');
+  String get riderSaved => _s('Rider saved', 'Livreur enregistré');
+  String get todayCod => _s('Cash collected today', 'Espèces aujourd’hui');
+  String get weekCod => _s('Cash collected this week', 'Espèces cette semaine');
+  String get todayOrders => _s('Orders today', 'Commandes aujourd’hui');
+  String get weekOrders => _s('Orders this week', 'Commandes cette semaine');
+  String get commissionOwed =>
+      _s('Platform commission owed', 'Commission due à la plateforme');
+  String get commissionWeek =>
+      _s('Commission this week', 'Commission cette semaine');
+  String get pendingOrdersCount => _s('Orders in progress', 'Commandes en cours');
+  String get closeDepot => _s('Close depot', 'Fermer le dépôt');
+  String get openDepot => _s('Open depot', 'Ouvrir le dépôt');
+  String get depotIsOpen => _s('Accepting orders', 'Accepte les commandes');
+  String get depotIsClosed =>
+      _s('Closed to new orders', 'Fermé aux nouvelles commandes');
+  String get depotToggled => _s('Depot updated', 'Dépôt mis à jour');
+  String get depotToggleFailed =>
+      _s('Could not update the depot', 'Mise à jour du dépôt impossible');
+
+  // Platform console -------------------------------------------------------
+  String get tabDistributors => _s('Distributors', 'Distributeurs');
+  String get tabAnalytics => _s('Analytics', 'Analyses');
+  String get distributorsTitle =>
+      _s('Distributor approvals', 'Validation des distributeurs');
+  String get analyticsTitle =>
+      _s('Platform analytics', 'Analyses de la plateforme');
+  String get allCities => _s('All Cities', 'Toutes les villes');
+  String get noDistributors => _s(
+        'No distributor application yet.',
+        'Aucune demande de distributeur.',
+      );
+  String get commissionRate => _s('Commission rate', 'Taux de commission');
+  String commissionPercent(double rate) => '${(rate * 100).round()}%';
+  String get commissionInvalid => _s(
+        'Enter a rate between 0 and 50%.',
+        'Saisissez un taux entre 0 et 50 %.',
+      );
+  String get approvalUpdated => _s('Approval updated', 'Validation mise à jour');
+  String get commissionUpdated =>
+      _s('Commission updated', 'Commission mise à jour');
+  String get updateFailed => _s('Update failed — try again', 'Échec — réessayez');
+  String get gmv => _s('Gross merchandise value', 'Volume d’affaires');
+  String get commissionEarned =>
+      _s('Platform commission', 'Commission plateforme');
+  String get ordersTotal => _s('Orders', 'Commandes');
+  String get perCity => _s('By city', 'Par ville');
+  String get perDistributor => _s('By distributor', 'Par distributeur');
+  String get platformTotal => _s('Platform total', 'Total plateforme');
+  String get noAnalytics => _s(
+        'No trading data yet.',
+        'Aucune donnée de vente pour le moment.',
+      );
+  String get cityFilter => _s('City', 'Ville');
+  String get approveAction => _s('Approve', 'Approuver');
+  String get registrationLabel =>
+      _s('Registration / tax ID', 'Immatriculation / NIU');
+  String get brandsLabel => _s('Brands', 'Marques');
+  String get depotLabel => _s('Depot', 'Dépôt');
+  String get notSet => '—';
+}

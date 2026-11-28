@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../l10n/admin_strings.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import 'admin/admin_analytics_tab.dart';
 import 'admin/admin_catalogue_tab.dart';
+import 'admin/admin_distributors_tab.dart';
 import 'admin/admin_orders_tab.dart';
 import 'admin/admin_riders_tab.dart';
 import 'admin/admin_sales_tab.dart';
@@ -53,6 +55,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
     const sections = [
       AdminOrdersTab(),
+      AdminDistributorsTab(),
+      AdminAnalyticsTab(),
       AdminRidersTab(),
       AdminCatalogueTab(),
       AdminZonesTab(),
@@ -65,6 +69,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         icon: Icons.receipt_long_outlined,
         selected: Icons.receipt_long_rounded,
         label: s.tabOrders
+      ),
+      (
+        icon: Icons.storefront_outlined,
+        selected: Icons.storefront_rounded,
+        label: s.tabDistributors,
+      ),
+      (
+        icon: Icons.insights_outlined,
+        selected: Icons.insights_rounded,
+        label: s.tabAnalytics,
       ),
       (
         icon: Icons.two_wheeler_outlined,
@@ -82,8 +96,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         label: s.tabZones
       ),
       (
-        icon: Icons.insights_outlined,
-        selected: Icons.insights_rounded,
+        icon: Icons.point_of_sale_outlined,
+        selected: Icons.point_of_sale_rounded,
         label: s.tabSales
       ),
       (
@@ -182,25 +196,64 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 ),
               ],
             )
-          : IndexedStack(index: _index, children: sections),
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              selectedIndex: _index,
-              backgroundColor: AppColors.white,
-              surfaceTintColor: Colors.transparent,
-              height: 64,
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              onDestinationSelected: (index) => setState(() => _index = index),
-              destinations: [
-                for (final item in destinations)
-                  NavigationDestination(
-                    icon: Icon(item.icon, size: 22),
-                    selectedIcon: Icon(item.selected, size: 22),
-                    label: item.label,
-                  ),
+          : Column(
+              children: [
+                _AdminTabStrip(
+                  index: _index,
+                  labels: [for (final item in destinations) item.label],
+                  onChanged: (index) => setState(() => _index = index),
+                ),
+                const Divider(height: 1, color: AppColors.line),
+                Expanded(
+                  child: IndexedStack(index: _index, children: sections),
+                ),
               ],
             ),
+    );
+  }
+}
+
+/// Scrollable section strip for narrow screens: eight sections no longer fit
+/// a bottom navigation bar.
+class _AdminTabStrip extends StatelessWidget {
+  const _AdminTabStrip({
+    required this.index,
+    required this.labels,
+    required this.onChanged,
+  });
+
+  final int index;
+  final List<String> labels;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.white,
+      height: 48,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        itemCount: labels.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, i) {
+          final selected = i == index;
+          return ChoiceChip(
+            key: ValueKey('admin-section-$i'),
+            label: Text(labels[i]),
+            selected: selected,
+            onSelected: (_) => onChanged(i),
+            backgroundColor: AppColors.canvas,
+            selectedColor: AppColors.ink,
+            side: const BorderSide(color: AppColors.line),
+            labelStyle: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? AppColors.white : AppColors.ink,
+            ),
+          );
+        },
+      ),
     );
   }
 }

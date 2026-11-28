@@ -7,7 +7,9 @@ import '../config/launch_flags.dart';
 
 import '../data/admin_service.dart';
 import '../data/auth_service.dart';
+import '../data/city_prefs.dart';
 import '../data/customer_profile.dart';
+import '../data/distributor_service.dart';
 import '../data/dispatch_service.dart';
 import '../data/gas_repository.dart';
 import '../data/offline_cache.dart';
@@ -20,6 +22,7 @@ import '../data/usage_survey_store.dart';
 import '../l10n/gaz_strings.dart';
 import '../models/admin_user.dart';
 import '../models/delivery_zone.dart';
+import '../models/distributor.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
 import '../models/payment_method.dart';
@@ -31,6 +34,7 @@ import '../utils/payment_phone.dart';
 
 const String kDefaultLandmark = "Bong's Hostel, 2nd floor, black gate";
 const String kDefaultZoneName = 'Molyko, Buea';
+const String kDefaultCity = 'Buea';
 const double kDefaultLatitude = 4.148;
 const double kDefaultLongitude = 9.293;
 
@@ -45,6 +49,7 @@ class AppState extends ChangeNotifier {
     AdminGateway? admin,
     AuthGateway? auth,
     RiderGateway? riders,
+    DistributorGateway? market,
     bool? mobileMoneyEnabled,
     bool? demoMode,
     DateTime Function()? clock,
@@ -78,7 +83,11 @@ class AppState extends ChangeNotifier {
         _riderGateway = riders ??
             ((demoMode ?? kDebugMode)
                 ? MockRiderGateway()
-                : const UnavailableRiderGateway()) {
+                : const UnavailableRiderGateway()),
+        _market = market ??
+            ((demoMode ?? kDebugMode)
+                ? MockDistributorGateway()
+                : const UnavailableDistributorGateway()) {
     if (_demoMode) _seedDemoData();
     _paymentSub = _payments.settlements.listen(_applyPaymentResult);
   }
@@ -90,6 +99,7 @@ class AppState extends ChangeNotifier {
   final AdminGateway _admin;
   final AuthGateway _authGateway;
   final RiderGateway _riderGateway;
+  final DistributorGateway _market;
 
   /// Ceiling for reads and unlocks; a dead mobile link must resolve into an
   /// error state instead of hanging a spinner.
@@ -157,14 +167,31 @@ class AppState extends ChangeNotifier {
   StreamSubscription<PaymentResult>? _paymentSub;
   String? _dispatchError;
 
-  List<GasProduct> get products => _products;
-  List<DeliveryZone> get zones => _zones;
+  /// The catalogue, zones and extras of the selected depot.
+  ///
+  /// Rows that predate the marketplace carry no depot, so an untagged
+  /// catalogue still shows instead of an empty storefront.
+  List<GasProduct> get products => _scoped(_products, (row) => row.distributorId);
+  List<DeliveryZone> get zones => _scoped(_zones, (row) => row.distributorId);
   List<Order> get orders => _orders;
-  List<ShopItem> get shopItems => _shopItems;
+  List<ShopItem> get shopItems =>
+      _scoped(_shopItems, (row) => row.distributorId);
+
+  List<T> _scoped<T>(List<T> all, String Function(T) depotOf) {
+    final id = selectedDistributor?.id;
+    if (id == null) return all;
+    final scoped = [
+      for (final row in all)
+        if (depotOf(row) == id) row,
+    ];
+    if (scoped.isNotEmpty) return scoped;
+    final anyTagged = all.any((row) => depotOf(row).isNotEmpty);
+    return anyTagged ? scoped : all;
+  }
 
   /// Snapshot of the cart, in catalogue order.
   List<AccessoryLine> get cartLines => [
-        for (final item in _shopItems)
+        for (final item in shopItems)
           if ((_cart[item.id] ?? 0) > 0)
             AccessoryLine.fromShopItem(item, _cart[item.id]!),
       ];
@@ -274,6 +301,19 @@ class AppState extends ChangeNotifier {
     _accountEmail = await SessionStore.email();
   }
 
+  /// The name and phone the signed-in account already has on file, so a form
+  /// can open with them instead of asking again. Empty when signed out, for a
+  /// guest, or when the account details cannot be read.
+  Future<AccountProfile> accountProfile() async {
+    if (!isSignedIn) return AccountProfile.empty;
+    try {
+      return await _bounded(_authGateway.accountProfile());
+    } catch (error) {
+      debugPrint('GazDirect: account profile unavailable ($error)');
+      return AccountProfile.empty;
+    }
+  }
+
   // --- Rider registration -------------------------------------------------
 
   /// The signed-in account's rider row, or null before applying. Guests never
@@ -342,6 +382,196 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- Marketplace --------------------------------------------------------
+
+  String _selectedCity = kDefaultCity;
+  String? _selectedDistributorId;
+  List<Distributor> _allDistributors = const [];
+  Distributor? _myDistributor;
+  bool _distributorLoaded = false;
+
+  /// The gateway the distributor portal and the platform console call.
+  DistributorGateway get distributorApi => _market;
+
+  /// The city the customer is browsing (Buea, Limbe, Douala or Yaoundé).
+  String get city => _selectedCity;
+
+  /// Every approved depot in [city], open or closed, so a closed depot still
+  /// shows with its badge instead of vanishing.
+  List<Distributor> get distributors => [
+        for (final depot in _allDistributors)
+          if (depot.isApproved && depot.city == _selectedCity) depot,
+      ];
+
+  /// Approved depots currently accepting orders in [city].
+  List<Distributor> get openDistributors => [
+        for (final depot in distributors)
+          if (depot.isOpen) depot,
+      ];
+
+  /// The depot whose catalogue, zones and extras the storefront shows.
+  Distributor? get selectedDistributor {
+    for (final depot in _allDistributors) {
+      if (depot.id == _selectedDistributorId) return depot;
+    }
+    final list = distributors;
+    for (final depot in list) {
+      if (depot.isOpen) return depot;
+    }
+    return list.isEmpty ? null : list.first;
+  }
+
+  /// The signed-in account's own depot, whatever its approval status.
+  Distributor? get myDistributor => _myDistributor;
+
+  /// True while Profile is still reading the application on first build.
+  bool get distributorLoading => isSignedIn && !_distributorLoaded;
+
+  /// Only an approved depot gets the portal; the database enforces the same.
+  bool get isApprovedDistributor => _myDistributor?.isApproved ?? false;
+
+  /// True when the cart holds another depot's extras.
+  bool get cartSwitchesDistributor {
+    if (!hasCart) return false;
+    final current = selectedDistributor;
+    if (current == null) return false;
+    for (final item in _shopItems) {
+      if ((_cart[item.id] ?? 0) > 0 &&
+          item.distributorId.isNotEmpty &&
+          item.distributorId != current.id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Reads every approved depot and restores the remembered city.
+  Future<void> loadMarketplace() async {
+    try {
+      _allDistributors = await _bounded(_market.approved());
+      final chosen = selectedDistributor;
+      _selectedDistributorId = chosen?.id;
+      _syncZoneToDistributor();
+    } catch (error) {
+      debugPrint('GazDirect: distributors unavailable ($error)');
+    }
+    await loadDistributorProfile();
+    notifyListeners();
+  }
+
+  /// Switches the marketplace city, persisted on the device and, for a
+  /// signed-in customer, on the account.
+  Future<void> setCity(String next) async {
+    if (!kServiceCities.contains(next) || next == _selectedCity) return;
+    _selectedCity = next;
+    _selectedDistributorId = null;
+    // Extras belong to a depot in the old city and cannot be checked out here.
+    _cart.clear();
+    _accessoriesOnly = false;
+    _selectedDistributorId = selectedDistributor?.id;
+    _syncZoneToDistributor();
+    notifyListeners();
+    await CityPrefs.save(next);
+    if (isSignedIn) {
+      try {
+        await _authGateway.savePreferredCity(next);
+      } catch (error) {
+        debugPrint('GazDirect: preferred city not synced ($error)');
+      }
+    }
+  }
+
+  /// Makes [depot] the active storefront. [clearCart] drops extras from the
+  /// previous depot, which is what the switching prompt collects.
+  Future<void> selectDistributor(
+    Distributor depot, {
+    bool clearCart = false,
+  }) async {
+    if (clearCart) {
+      _cart.clear();
+      _accessoriesOnly = false;
+    }
+    _selectedCity = depot.city;
+    _selectedDistributorId = depot.id;
+    _selectedProductId = null;
+    _syncZoneToDistributor();
+    notifyListeners();
+    await CityPrefs.save(depot.city);
+  }
+
+  /// Keeps checkout pointed at a zone the selected depot actually serves.
+  void _syncZoneToDistributor() {
+    final scoped = zones;
+    if (scoped.isEmpty) return;
+    final current = _zoneName.trim().toLowerCase();
+    final served = scoped.any((zone) {
+      final full = zone.name.toLowerCase();
+      return current == full || current == zone.neighborhood.toLowerCase();
+    });
+    if (served) return;
+    final zone = scoped.first;
+    _zoneName = zone.name;
+    _latitude = zone.latitude;
+    _longitude = zone.longitude;
+  }
+
+  /// Approved depots in [city], for the rider application's depot picker.
+  Future<List<Distributor>> distributorsInCity(String city) async {
+    try {
+      return await _bounded(_market.approved(city: city));
+    } catch (error) {
+      debugPrint('GazDirect: city distributors unavailable ($error)');
+      return const [];
+    }
+  }
+
+  /// Reads the signed-in account's depot application, e.g. after sign-in.
+  Future<void> loadDistributorProfile() async {
+    if (!isSignedIn) {
+      _distributorLoaded = true;
+      if (_myDistributor != null) {
+        _myDistributor = null;
+        notifyListeners();
+      }
+      return;
+    }
+    try {
+      _myDistributor = await _bounded(_market.mine());
+    } catch (error) {
+      debugPrint('GazDirect: distributor profile unavailable ($error)');
+    }
+    _distributorLoaded = true;
+    notifyListeners();
+  }
+
+  /// Throws [DistributorException]; the form translates the reason.
+  Future<Distributor> applyAsDistributor(
+    DistributorApplication application,
+  ) async {
+    final depot = await _bounded(_market.apply(application));
+    _myDistributor = depot;
+    _distributorLoaded = true;
+    notifyListeners();
+    return depot;
+  }
+
+  /// Opens or closes the depot to new orders.
+  Future<Distributor> setDistributorOpen(bool isOpen) async {
+    final depot = _myDistributor;
+    if (depot == null) {
+      throw const DistributorException(DistributorFailure.notSignedIn);
+    }
+    final updated = await _bounded(_market.setOpen(depot.id, isOpen));
+    _myDistributor = updated;
+    await loadMarketplace();
+    return updated;
+  }
+
+  /// Refreshes the depot after the platform console changed its verdict.
+  Future<void> refreshDistributor() async {
+    await loadMarketplace();
+  }
+
   /// Customer sign-up. Name and phone are also kept on this device, so the
   /// profile and checkout arrive already filled in.
   Future<AuthAccount> signUpAccount({
@@ -396,6 +626,8 @@ class AppState extends ChangeNotifier {
     await refreshAdminSession();
     // A returning rider lands on their application or workspace directly.
     await loadRiderProfile();
+    // A distributor owner lands on their application or portal.
+    await loadDistributorProfile();
   }
 
   /// Clears the Supabase session, the admin identity and the remembered door.
@@ -410,6 +642,8 @@ class AppState extends ChangeNotifier {
     _adminIdentity = null;
     _myRider = null;
     _riderLoaded = false;
+    _myDistributor = null;
+    _distributorLoaded = false;
     notifyListeners();
     await SessionStore.clear();
   }
@@ -479,6 +713,7 @@ class AppState extends ChangeNotifier {
   /// when the link is down.
   Future<void> load() async {
     await restoreSession();
+    _selectedCity = await CityPrefs.load() ?? kDefaultCity;
     _paymentPhone = await PaymentPrefs.load();
     _usageSurvey = await UsageSurveyStore.load();
     _usageSurveySkipped = await UsageSurveyStore.loadSkipped();
@@ -512,6 +747,8 @@ class AppState extends ChangeNotifier {
       _loading = false;
       notifyListeners();
     }
+    // The marketplace narrows the catalogue to the chosen depot.
+    await loadMarketplace();
     await refreshAdminSession();
   }
 
@@ -619,6 +856,8 @@ class AppState extends ChangeNotifier {
       paymentMethod: _paymentMethod,
       status: OrderStatus.confirmed,
       createdAt: DateTime.now(),
+      city: selectedDistributor?.city ?? '',
+      distributorId: selectedDistributor?.id ?? '',
       accessories: cartLines,
       // Stored for cash too, so the order can be recovered after a reinstall.
       customerPhone: PaymentPhone.normalize(_paymentPhone),

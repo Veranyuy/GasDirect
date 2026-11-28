@@ -113,7 +113,11 @@ class SupabaseGasRepository implements GasRepository {
   @override
   Future<Order> createOrder(Order draft) async {
     final neighborhood = draft.zoneName.replaceAll(' Zone', '').trim();
-    final city = await _cityFor(neighborhood);
+    // The chosen depot owns the city; the trigger re-derives both server-side,
+    // so a tampered value cannot move an order between distributors.
+    final city = draft.city.isNotEmpty
+        ? draft.city
+        : await _cityFor(neighborhood);
     final hasGas = draft.hasGas;
     final inserted = await _client
         .from('orders')
@@ -130,6 +134,8 @@ class SupabaseGasRepository implements GasRepository {
           // orders_guard_insert trigger from the catalogue prices and the zone
           // fee, so a client cannot tamper with them.
           'order_type': hasGas ? 'refill' : 'accessories',
+          'distributor_id':
+              draft.distributorId.isEmpty ? null : draft.distributorId,
           'city': city,
           'neighborhood': neighborhood,
           'landmark_note': draft.landmark,

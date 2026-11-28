@@ -287,8 +287,8 @@ class GazStrings {
           ),
       };
   String stepLabel(OrderStatus status) => switch (status) {
-        OrderStatus.pending || OrderStatus.confirmed =>
-          _s('Confirmed', 'Confirmée'),
+        OrderStatus.pending => _s('New', 'Nouvelle'),
+        OrderStatus.confirmed => _s('Confirmed', 'Confirmée'),
         OrderStatus.pickedUp => _s('Picked up', 'Récupérée'),
         OrderStatus.enRoute => _s('En route', 'En route'),
         OrderStatus.arrived => _s('Arrived', 'Arrivé'),
@@ -331,6 +331,13 @@ class GazStrings {
       );
   String get callUnavailable =>
       _s('This device cannot place calls', 'Cet appareil ne peut pas appeler');
+
+  /// A browser cannot tell whether `tel:` reached a dialler, so the number is
+  /// shown where it can still be used.
+  String callNoDialler(String number) => _s(
+        'If no dialler opened, call $number from your phone',
+        'Si aucun composeur ne s’ouvre, appelez $number depuis votre téléphone',
+      );
   String get statusRefreshed =>
       _s('Status refreshed', 'Statut actualisé');
   String get statusRefreshFailed => _s(
@@ -621,6 +628,10 @@ class GazStrings {
   String get riderJobsFailed => _s(
         'Could not load your jobs — check your connection',
         'Chargement des courses impossible — vérifiez votre connexion',
+      );
+  String get riderStepRejected => _s(
+        'The order is not at that step any more — refresh and try again',
+        'La commande n’en est plus là — actualisez et réessayez',
       );
   String get riderNotApprovedBody => _s(
         'Your rider access is not active yet.',

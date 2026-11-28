@@ -6,6 +6,8 @@ class DeliveryZone {
     required this.feeFcfa,
     required this.latitude,
     required this.longitude,
+    this.city = '',
+    this.distributorId = '',
   });
 
   final String id;
@@ -14,12 +16,23 @@ class DeliveryZone {
   final double latitude;
   final double longitude;
 
+  /// `delivery_zones.city`, one of the four service cities.
+  final String city;
+
+  /// `delivery_zones.distributor_id`: the depot that charges this fee.
+  final String distributorId;
+
+  /// The neighbourhood alone, without the city suffix.
+  String get neighborhood => name.split(',').first.trim();
+
   DeliveryZone copyWith({int? feeFcfa}) => DeliveryZone(
         id: id,
         name: name,
         feeFcfa: feeFcfa ?? this.feeFcfa,
         latitude: latitude,
         longitude: longitude,
+        city: city,
+        distributorId: distributorId,
       );
 
   factory DeliveryZone.fromJson(Map<String, dynamic> json) => DeliveryZone(
@@ -28,6 +41,8 @@ class DeliveryZone {
         feeFcfa: (json['fee_fcfa'] as num).toInt(),
         latitude: (json['latitude'] as num).toDouble(),
         longitude: (json['longitude'] as num).toDouble(),
+        city: json['city'] as String? ?? '',
+        distributorId: json['distributor_id'] as String? ?? '',
       );
 
   Map<String, dynamic> toJson() => {
@@ -36,6 +51,8 @@ class DeliveryZone {
         'fee_fcfa': feeFcfa,
         'latitude': latitude,
         'longitude': longitude,
+        'city': city,
+        'distributor_id': distributorId,
       };
 }
 

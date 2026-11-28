@@ -23,6 +23,12 @@ class _FakeAuth implements AuthGateway {
   String? signedIn;
 
   @override
+  Future<AccountProfile> accountProfile() async => AccountProfile.empty;
+
+  @override
+  Future<void> savePreferredCity(String city) async {}
+
+  @override
   Future<AuthAccount> signIn({
     required String email,
     required String password,

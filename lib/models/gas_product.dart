@@ -12,9 +12,13 @@ class GasProduct {
     required this.cylinderValue,
     this.isLastOrdered = false,
     this.isAvailable = true,
+    this.distributorId = '',
   });
 
   final String id;
+
+  /// `gas_products.distributor_id`: the depot that sells this cylinder.
+  final String distributorId;
   final String brand;
   final double sizeKg;
   final int priceFcfa;
@@ -49,6 +53,7 @@ class GasProduct {
         cylinderValue: json['cylinder_color'] as int? ?? 0xFF1C6DD0,
         isLastOrdered: json['is_last_ordered'] as bool? ?? false,
         isAvailable: json['is_available'] as bool? ?? true,
+        distributorId: json['distributor_id'] as String? ?? '',
       );
 
   GasProduct copyWith({int? priceFcfa, bool? isAvailable}) => GasProduct(
@@ -60,6 +65,7 @@ class GasProduct {
         cylinderValue: cylinderValue,
         isLastOrdered: isLastOrdered,
         isAvailable: isAvailable ?? this.isAvailable,
+        distributorId: distributorId,
       );
 
   Map<String, dynamic> toJson() => {
@@ -71,6 +77,7 @@ class GasProduct {
         'cylinder_color': cylinderValue,
         'is_last_ordered': isLastOrdered,
         'is_available': isAvailable,
+        'distributor_id': distributorId,
       };
 }
 

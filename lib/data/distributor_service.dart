@@ -1,0 +1,1585 @@
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../models/delivery_zone.dart';
+import '../models/distributor.dart';
+import '../models/gas_product.dart';
+import '../models/order.dart';
+import '../models/payment_method.dart';
+import '../models/payment_status.dart';
+import '../models/rider.dart';
+import '../models/shop_item.dart';
+import '../utils/payment_phone.dart';
+import 'order_mapper.dart';
+
+/// Why a distributor application or a depot action was refused.
+enum DistributorFailure {
+  /// No signed-in account, so there is nothing to own the depot.
+  notSignedIn,
+
+  /// This account already runs a depot.
+  alreadyRegistered,
+
+  /// A field is missing, a city is not served, or a phone is malformed.
+  invalid,
+
+  /// The depot is pending, rejected or suspended: no portal yet.
+  notApproved,
+
+  /// The depot tried to touch another depot's row. The database refuses this
+  /// with RLS; the mock mirrors it so tests can prove the isolation.
+  forbidden,
+
+  /// The server accepted the request but refused the change itself.
+  rejected,
+
+  /// The request never reached Supabase.
+  unavailable,
+}
+
+class DistributorException implements Exception {
+  const DistributorException(this.failure);
+
+  final DistributorFailure failure;
+
+  @override
+  String toString() => 'DistributorException($failure)';
+}
+
+/// Everything a depot, its riders and the platform console need.
+///
+/// Every call runs as the signed-in Supabase user, so the tenant policies — not
+/// the UI — decide what a distributor may read or write.
+abstract class DistributorGateway {
+  /// Approved depots, optionally narrowed to one city. Public: customers read
+  /// this without signing in.
+  Future<List<Distributor>> approved({String? city});
+
+  /// The signed-in account's own depot, whatever its approval status.
+  Future<Distributor?> mine();
+
+  /// Creates the one application this account may have; it lands `pending`.
+  Future<Distributor> apply(DistributorApplication application);
+
+  /// Owner-editable profile fields (the verdict and commission stay server).
+  Future<Distributor> updateProfile({
+    required String id,
+    required String businessName,
+    required String neighborhood,
+    required String depotAddress,
+    required String phone,
+    required List<String> brandsCarried,
+  });
+
+  Future<Distributor> setOpen(String id, bool isOpen);
+
+  // --- Portal reads -------------------------------------------------------
+
+  Future<List<Order>> orders(String distributorId);
+
+  Future<List<GasProduct>> products(String distributorId);
+
+  Future<List<ShopItem>> shopItems(String distributorId);
+
+  Future<List<DeliveryZone>> zones(String distributorId);
+
+  Future<List<Rider>> riders(String distributorId);
+
+  Future<DistributorEarnings> earnings();
+
+  // --- Catalogue and zone management --------------------------------------
+
+  Future<GasProduct> saveProduct({
+    String? id,
+    required String distributorId,
+    required String brand,
+    required double sizeKg,
+    required int priceFcfa,
+    required bool isAvailable,
+    int sortOrder = 100,
+  });
+
+  Future<ShopItem> saveShopItem({
+    String? id,
+    required String distributorId,
+    required String nameEn,
+    required String nameFr,
+    required String category,
+    required int priceFcfa,
+    required int stockQty,
+    required bool isAvailable,
+    String? imageUrl,
+    int sortOrder = 0,
+  });
+
+  Future<String> uploadShopImage({
+    required Uint8List bytes,
+    required String fileName,
+  });
+
+  Future<DeliveryZone> saveZone({
+    String? id,
+    required String distributorId,
+    required String city,
+    required String neighborhood,
+    required int feeFcfa,
+  });
+
+  Future<void> deleteZone(String id);
+
+  // --- Riders and dispatch -------------------------------------------------
+
+  /// Adds a phone-call rider, or edits one of the depot's riders. A rider
+  /// created here by the owner is approved, exactly like an admin-vouched row.
+  Future<Rider> saveRider({
+    String? id,
+    required String distributorId,
+    required String name,
+    required String phone,
+    required String plate,
+    required String city,
+    String vehicleType = 'motorbike',
+    String? idNumber,
+    bool usesApp = true,
+    bool isOnline = false,
+    RiderApproval approvalStatus = RiderApproval.approved,
+  });
+
+  Future<Rider> setRiderApproval(String id, RiderApproval approval);
+
+  Future<Order> assignRider(
+    Order order,
+    Rider rider, {
+    bool? isTracked,
+  });
+
+  /// Moves the order one step forward.
+  Future<Order> advanceOrder(Order order);
+
+  /// Closes the delivery: `arrived` then `delivered`, like the ops console.
+  Future<Order> completeOrder(Order order);
+
+  // --- Platform console ----------------------------------------------------
+
+  Future<List<Distributor>> all();
+
+  Future<Distributor> setApproval(String id, DistributorApproval status);
+
+  Future<Distributor> setCommission(String id, double rate);
+
+  Future<List<PlatformAnalyticsRow>> analytics();
+}
+
+class SupabaseDistributorGateway implements DistributorGateway {
+  SupabaseDistributorGateway({SupabaseClient? client})
+      : _client = client ?? Supabase.instance.client;
+
+  final SupabaseClient _client;
+
+  SupabaseClient get _authed {
+    if (_client.auth.currentUser == null) {
+      throw const DistributorException(DistributorFailure.notSignedIn);
+    }
+    return _client;
+  }
+
+  @override
+  Future<List<Distributor>> approved({String? city}) async {
+    final query = _client
+        .from('distributors')
+        .select()
+        .eq('approval_status', 'approved');
+    final filtered = city == null ? query : query.eq('city', city);
+    final rows = await filtered
+        .order('rating', ascending: false)
+        .order('business_name', ascending: true);
+    return [for (final row in rows) Distributor.fromJson(row)];
+  }
+
+  @override
+  Future<Distributor?> mine() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return null;
+    final rows = await _client
+        .from('distributors')
+        .select()
+        .eq('owner_user_id', uid)
+        .limit(1);
+    if (rows.isEmpty) return null;
+    return Distributor.fromJson(rows.first);
+  }
+
+  @override
+  Future<Distributor> apply(DistributorApplication application) async {
+    final uid = _authed.auth.currentUser!.id;
+    final name = application.businessName.trim();
+    final phone = PaymentPhone.normalize(application.phone);
+    if (name.length < 2 ||
+        !kServiceCities.contains(application.city) ||
+        !PaymentPhone.isCameroonNumber(phone)) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    try {
+      final row = await _client
+          .from('distributors')
+          .insert({
+            'owner_user_id': uid,
+            'business_name': name,
+            'city': application.city,
+            'neighborhood': application.neighborhood.trim(),
+            'depot_address': application.depotAddress.trim(),
+            'phone': '+237$phone',
+            'registration_number': application.registrationNumber.trim(),
+            'brands_carried': application.brandsCarried,
+            'approval_status': 'pending',
+          })
+          .select()
+          .single();
+      return Distributor.fromJson(row);
+    } on PostgrestException catch (error) {
+      debugPrint('GazDirect: distributor application refused (${error.code})');
+      throw DistributorException(switch (error.code) {
+        '23505' => DistributorFailure.alreadyRegistered,
+        '42501' => DistributorFailure.notSignedIn,
+        '22000' || '23514' => DistributorFailure.invalid,
+        _ => DistributorFailure.unavailable,
+      });
+    } catch (error) {
+      debugPrint('GazDirect: distributor application failed ($error)');
+      throw const DistributorException(DistributorFailure.unavailable);
+    }
+  }
+
+  @override
+  Future<Distributor> updateProfile({
+    required String id,
+    required String businessName,
+    required String neighborhood,
+    required String depotAddress,
+    required String phone,
+    required List<String> brandsCarried,
+  }) async {
+    final digits = PaymentPhone.normalize(phone);
+    if (businessName.trim().length < 2 ||
+        !PaymentPhone.isCameroonNumber(digits)) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    return _writeDistributor(id, {
+      'business_name': businessName.trim(),
+      'neighborhood': neighborhood.trim(),
+      'depot_address': depotAddress.trim(),
+      'phone': '+237$digits',
+      'brands_carried': brandsCarried,
+    });
+  }
+
+  @override
+  Future<Distributor> setOpen(String id, bool isOpen) =>
+      _writeDistributor(id, {'is_open': isOpen});
+
+  Future<Distributor> _writeDistributor(
+    String id,
+    Map<String, dynamic> patch,
+  ) async {
+    try {
+      final row = await _client
+          .from('distributors')
+          .update(patch)
+          .eq('id', id)
+          .select()
+          .single();
+      return Distributor.fromJson(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<List<Order>> orders(String distributorId) async {
+    try {
+      final rows = await _client
+          .from('orders')
+          .select(dispatchOrderSelect)
+          .eq('distributor_id', distributorId)
+          .order('created_at', ascending: false)
+          .limit(100);
+      return [for (final row in rows) orderFromRow(row)];
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<List<GasProduct>> products(String distributorId) async {
+    try {
+      final rows = await _client
+          .from('gas_products')
+          .select()
+          .eq('distributor_id', distributorId)
+          .order('sort_order', ascending: true);
+      return [for (final row in rows) gasProductFromRow(row)];
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<List<ShopItem>> shopItems(String distributorId) async {
+    try {
+      final rows = await _client
+          .from('shop_items')
+          .select()
+          .eq('distributor_id', distributorId)
+          .order('sort_order', ascending: true);
+      return [for (final row in rows) ShopItem.fromJson(row)];
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<List<DeliveryZone>> zones(String distributorId) async {
+    try {
+      final rows = await _client
+          .from('delivery_zones')
+          .select()
+          .eq('distributor_id', distributorId)
+          .order('neighborhood', ascending: true);
+      return [for (final row in rows) deliveryZoneFromRow(row)];
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<List<Rider>> riders(String distributorId) async {
+    try {
+      final rows = await _client
+          .from('riders')
+          .select()
+          .eq('distributor_id', distributorId)
+          .order('full_name', ascending: true);
+      return [for (final row in rows) riderFromRow(row)];
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<DistributorEarnings> earnings() async {
+    try {
+      final result = await _client.rpc('distributor_earnings');
+      if (result is! List || result.isEmpty) {
+        return DistributorEarnings.empty;
+      }
+      return DistributorEarnings.fromJson(
+        Map<String, dynamic>.from(result.first as Map),
+      );
+    } catch (error) {
+      debugPrint('GazDirect: distributor earnings failed ($error)');
+      return DistributorEarnings.empty;
+    }
+  }
+
+  @override
+  Future<GasProduct> saveProduct({
+    String? id,
+    required String distributorId,
+    required String brand,
+    required double sizeKg,
+    required int priceFcfa,
+    required bool isAvailable,
+    int sortOrder = 100,
+  }) async {
+    if (brand.trim().isEmpty || sizeKg <= 0 || priceFcfa <= 0) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final payload = <String, dynamic>{
+      'distributor_id': distributorId,
+      'brand': brand.trim(),
+      'weight_kg': sizeKg,
+      'refill_price_fcfa': priceFcfa,
+      'accent_hex': _brandAccent(brand),
+      'is_available': isAvailable,
+      'sort_order': sortOrder,
+    };
+    try {
+      final row = id == null
+          ? await _client.from('gas_products').insert(payload).select().single()
+          : await _client
+              .from('gas_products')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single();
+      return gasProductFromRow(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<ShopItem> saveShopItem({
+    String? id,
+    required String distributorId,
+    required String nameEn,
+    required String nameFr,
+    required String category,
+    required int priceFcfa,
+    required int stockQty,
+    required bool isAvailable,
+    String? imageUrl,
+    int sortOrder = 0,
+  }) async {
+    if (nameEn.trim().isEmpty || nameFr.trim().isEmpty || priceFcfa <= 0) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final image = imageUrl?.trim() ?? '';
+    final payload = <String, dynamic>{
+      'distributor_id': distributorId,
+      'name_en': nameEn.trim(),
+      'name_fr': nameFr.trim(),
+      'category': category,
+      'price_fcfa': priceFcfa,
+      'stock_qty': stockQty,
+      'is_available': isAvailable,
+      'image_url': image.isEmpty ? null : image,
+      'sort_order': sortOrder,
+    };
+    try {
+      final row = id == null
+          ? await _client.from('shop_items').insert(payload).select().single()
+          : await _client
+              .from('shop_items')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single();
+      return ShopItem.fromJson(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<String> uploadShopImage({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    final storage = _client.storage.from(kShopImagesBucket);
+    final safe = fileName.trim().isEmpty
+        ? 'shop-item.jpg'
+        : fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9.]+'), '-');
+    final path = '${DateTime.now().millisecondsSinceEpoch}-$safe';
+    try {
+      await storage.uploadBinary(
+        path,
+        bytes,
+        fileOptions: FileOptions(
+          contentType: fileName.toLowerCase().endsWith('.png')
+              ? 'image/png'
+              : 'image/jpeg',
+          cacheControl: '3600',
+          upsert: false,
+        ),
+      );
+      return storage.getPublicUrl(path);
+    } catch (error) {
+      debugPrint('GazDirect: distributor photo upload failed ($error)');
+      throw const DistributorException(DistributorFailure.unavailable);
+    }
+  }
+
+  @override
+  Future<DeliveryZone> saveZone({
+    String? id,
+    required String distributorId,
+    required String city,
+    required String neighborhood,
+    required int feeFcfa,
+  }) async {
+    if (neighborhood.trim().isEmpty || feeFcfa < 0) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final payload = <String, dynamic>{
+      'distributor_id': distributorId,
+      'city': city,
+      'neighborhood': neighborhood.trim(),
+      'delivery_fee_fcfa': feeFcfa,
+    };
+    try {
+      final row = id == null
+          ? await _client.from('delivery_zones').insert(payload).select().single()
+          : await _client
+              .from('delivery_zones')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single();
+      return deliveryZoneFromRow(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<void> deleteZone(String id) async {
+    try {
+      await _client.from('delivery_zones').delete().eq('id', id);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<Rider> saveRider({
+    String? id,
+    required String distributorId,
+    required String name,
+    required String phone,
+    required String plate,
+    required String city,
+    String vehicleType = 'motorbike',
+    String? idNumber,
+    bool usesApp = true,
+    bool isOnline = false,
+    RiderApproval approvalStatus = RiderApproval.approved,
+  }) async {
+    final digits = PaymentPhone.normalize(phone);
+    final trimmedPlate = plate.trim().toUpperCase();
+    if (name.trim().length < 2 ||
+        !PaymentPhone.isCameroonNumber(digits) ||
+        trimmedPlate.isEmpty) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final payload = <String, dynamic>{
+      'distributor_id': distributorId,
+      'full_name': name.trim(),
+      'phone': '+237$digits',
+      'bike_plate': trimmedPlate,
+      'plate_number': trimmedPlate,
+      'city': city,
+      'vehicle_type': vehicleType,
+      'id_number': ?idNumber?.trim(),
+      'is_online': isOnline,
+      'uses_app': usesApp,
+      'approval_status': approvalStatus.id,
+    };
+    try {
+      final row = id == null
+          ? await _client.from('riders').insert(payload).select().single()
+          : await _client
+              .from('riders')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single();
+      return riderFromRow(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<Rider> setRiderApproval(String id, RiderApproval approval) async {
+    try {
+      final row = await _client
+          .from('riders')
+          .update({
+            'approval_status': approval.id,
+            if (!approval.isApproved) 'is_online': false,
+          })
+          .eq('id', id)
+          .select()
+          .single();
+      return riderFromRow(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<Order> assignRider(
+    Order order,
+    Rider rider, {
+    bool? isTracked,
+  }) async {
+    try {
+      final row = await _client
+          .from('orders')
+          .update({
+            'rider_id': rider.id,
+            'is_tracked': isTracked ?? rider.usesApp,
+          })
+          .eq('id', order.id)
+          .select(dispatchOrderSelect)
+          .single();
+      return orderFromRow(row);
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<Order> advanceOrder(Order order) async {
+    final next = order.status.next;
+    if (next == null) {
+      throw const DistributorException(DistributorFailure.rejected);
+    }
+    return _step(order, next);
+  }
+
+  @override
+  Future<Order> completeOrder(Order order) async {
+    var next = order;
+    for (final status in const [OrderStatus.arrived, OrderStatus.delivered]) {
+      if (next.status.step >= status.step) continue;
+      next = await _step(next, status);
+    }
+    return next;
+  }
+
+  Future<Order> _step(Order order, OrderStatus target) async {
+    try {
+      final row = await _client
+          .from('orders')
+          .update({'order_status': target.id})
+          .eq('id', order.id)
+          .select(dispatchOrderSelect)
+          .single();
+      return orderFromRow(row);
+    } on PostgrestException catch (error) {
+      throw DistributorException(switch (error.code) {
+        '22000' || '23514' || 'P0001' => DistributorFailure.rejected,
+        '42501' => DistributorFailure.forbidden,
+        _ => DistributorFailure.unavailable,
+      });
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<List<Distributor>> all() async {
+    try {
+      final rows = await _client
+          .from('distributors')
+          .select()
+          .order('created_at', ascending: true);
+      return [for (final row in rows) Distributor.fromJson(row)];
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<Distributor> setApproval(
+    String id,
+    DistributorApproval status,
+  ) =>
+      _writeDistributor(id, {'approval_status': status.id});
+
+  @override
+  Future<Distributor> setCommission(String id, double rate) {
+    if (rate < 0 || rate > 0.5) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    return _writeDistributor(id, {'commission_rate': rate});
+  }
+
+  @override
+  Future<List<PlatformAnalyticsRow>> analytics() async {
+    try {
+      final result = await _client.rpc('platform_analytics');
+      if (result is! List) return const [];
+      return [
+        for (final row in result)
+          if (row is Map)
+            PlatformAnalyticsRow.fromJson(Map<String, dynamic>.from(row)),
+      ];
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  static String _brandAccent(String brand) => switch (brand.toLowerCase()) {
+        'total' => '#E23A2E',
+        'sctm' => '#B0202F',
+        'bocom' => '#12A150',
+        _ => '#1C6DD0',
+      };
+
+  static Never _fail(Object error) {
+    if (error is DistributorException) throw error;
+    if (error is PostgrestException) {
+      switch (error.code) {
+        case '23505':
+          throw const DistributorException(DistributorFailure.alreadyRegistered);
+        case '42501':
+          throw const DistributorException(DistributorFailure.forbidden);
+        case '22000':
+        case '23514':
+        case 'P0001':
+          throw const DistributorException(DistributorFailure.rejected);
+      }
+    }
+    debugPrint('GazDirect: distributor call failed ($error)');
+    throw const DistributorException(DistributorFailure.unavailable);
+  }
+}
+
+/// Release fallback when Supabase never initialised.
+class UnavailableDistributorGateway implements DistributorGateway {
+  const UnavailableDistributorGateway();
+
+  Never _offline() => throw const DistributorException(
+        DistributorFailure.unavailable,
+      );
+
+  @override
+  Future<List<Distributor>> approved({String? city}) async => _offline();
+
+  @override
+  Future<Distributor?> mine() async => null;
+
+  @override
+  Future<Distributor> apply(DistributorApplication application) async =>
+      _offline();
+
+  @override
+  Future<Distributor> updateProfile({
+    required String id,
+    required String businessName,
+    required String neighborhood,
+    required String depotAddress,
+    required String phone,
+    required List<String> brandsCarried,
+  }) async =>
+      _offline();
+
+  @override
+  Future<Distributor> setOpen(String id, bool isOpen) async => _offline();
+
+  @override
+  Future<List<Order>> orders(String distributorId) async => _offline();
+
+  @override
+  Future<List<GasProduct>> products(String distributorId) async => _offline();
+
+  @override
+  Future<List<ShopItem>> shopItems(String distributorId) async => _offline();
+
+  @override
+  Future<List<DeliveryZone>> zones(String distributorId) async => _offline();
+
+  @override
+  Future<List<Rider>> riders(String distributorId) async => _offline();
+
+  @override
+  Future<DistributorEarnings> earnings() async => _offline();
+
+  @override
+  Future<GasProduct> saveProduct({
+    String? id,
+    required String distributorId,
+    required String brand,
+    required double sizeKg,
+    required int priceFcfa,
+    required bool isAvailable,
+    int sortOrder = 100,
+  }) async =>
+      _offline();
+
+  @override
+  Future<ShopItem> saveShopItem({
+    String? id,
+    required String distributorId,
+    required String nameEn,
+    required String nameFr,
+    required String category,
+    required int priceFcfa,
+    required int stockQty,
+    required bool isAvailable,
+    String? imageUrl,
+    int sortOrder = 0,
+  }) async =>
+      _offline();
+
+  @override
+  Future<String> uploadShopImage({
+    required Uint8List bytes,
+    required String fileName,
+  }) async =>
+      _offline();
+
+  @override
+  Future<DeliveryZone> saveZone({
+    String? id,
+    required String distributorId,
+    required String city,
+    required String neighborhood,
+    required int feeFcfa,
+  }) async =>
+      _offline();
+
+  @override
+  Future<void> deleteZone(String id) async => _offline();
+
+  @override
+  Future<Rider> saveRider({
+    String? id,
+    required String distributorId,
+    required String name,
+    required String phone,
+    required String plate,
+    required String city,
+    String vehicleType = 'motorbike',
+    String? idNumber,
+    bool usesApp = true,
+    bool isOnline = false,
+    RiderApproval approvalStatus = RiderApproval.approved,
+  }) async =>
+      _offline();
+
+  @override
+  Future<Rider> setRiderApproval(String id, RiderApproval approval) async =>
+      _offline();
+
+  @override
+  Future<Order> assignRider(
+    Order order,
+    Rider rider, {
+    bool? isTracked,
+  }) async =>
+      _offline();
+
+  @override
+  Future<Order> advanceOrder(Order order) async => _offline();
+
+  @override
+  Future<Order> completeOrder(Order order) async => _offline();
+
+  @override
+  Future<List<Distributor>> all() async => _offline();
+
+  @override
+  Future<Distributor> setApproval(
+    String id,
+    DistributorApproval status,
+  ) async =>
+      _offline();
+
+  @override
+  Future<Distributor> setCommission(String id, double rate) async => _offline();
+
+  @override
+  Future<List<PlatformAnalyticsRow>> analytics() async => _offline();
+}
+
+// ---------------------------------------------------------------------------
+// Demo / test backend
+// ---------------------------------------------------------------------------
+
+const String kMockOwnerId = 'mock-distributor-owner';
+
+/// In-memory marketplace used by debug builds and tests.
+///
+/// It mirrors the tenant rules that matter to the UI: one depot per owner, an
+/// owner can only touch their own rows, and a pending depot has no portal.
+class MockDistributorGateway implements DistributorGateway {
+  MockDistributorGateway({
+    List<Distributor>? distributors,
+    List<Order>? orders,
+    List<GasProduct>? products,
+    List<ShopItem>? shopItems,
+    List<DeliveryZone>? zones,
+    List<Rider>? riders,
+    this.ownerDistributorId = 'dep-buea',
+    this.isPlatformAdmin = true,
+    this.earningsSummary,
+  })  :
+        _orders = List.of(orders ?? const <Order>[]),
+        _distributors = List.of(distributors ?? demoDistributors()),
+        _products = List.of(
+          products ??
+              [
+                for (final depot in demoDistributors()) ...demoProductsFor(depot),
+              ],
+        ),
+        _shopItems = List.of(
+          shopItems ??
+              [
+                for (final depot in demoDistributors()) ...demoShopItemsFor(depot),
+              ],
+        ),
+        _zones = List.of(
+          zones ??
+              [
+                for (final depot in demoDistributors()) ...demoZonesFor(depot),
+              ],
+        ),
+        _riders = List.of(riders ?? const <Rider>[]);
+
+  /// The depot this session's owner runs, if any (mirrors the DB helper).
+  String? ownerDistributorId;
+  final bool isPlatformAdmin;
+  final DistributorEarnings? earningsSummary;
+  final List<Order> _orders;
+  final List<Distributor> _distributors;
+  final List<GasProduct> _products;
+  final List<ShopItem> _shopItems;
+  final List<DeliveryZone> _zones;
+  final List<Rider> _riders;
+  int _seq = 1;
+
+  Distributor? _find(String id) {
+    for (final depot in _distributors) {
+      if (depot.id == id) return depot;
+    }
+    return null;
+  }
+
+  /// Mirrors `app_private.my_distributor_id()`: an approved depot of my own.
+  Distributor? get _myApproved {
+    final id = ownerDistributorId;
+    if (id == null) return null;
+    final depot = _find(id);
+    return depot != null && depot.isApproved ? depot : null;
+  }
+
+  Distributor _requireOwn(String distributorId) {
+    final depot = _find(distributorId);
+    if (depot == null || depot.id != ownerDistributorId) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    return depot;
+  }
+
+  Distributor _requireApprovedOwn(String distributorId) {
+    _requireOwn(distributorId);
+    final depot = _find(distributorId)!;
+    if (!depot.isApproved) {
+      throw const DistributorException(DistributorFailure.notApproved);
+    }
+    return depot;
+  }
+
+  @override
+  Future<List<Distributor>> approved({String? city}) async => [
+        for (final depot in _distributors)
+          if (depot.isApproved && (city == null || depot.city == city)) depot,
+      ];
+
+  @override
+  Future<Distributor?> mine() async {
+    final id = ownerDistributorId;
+    return id == null ? null : _find(id);
+  }
+
+  @override
+  Future<Distributor> apply(DistributorApplication application) async {
+    if (ownerDistributorId != null) {
+      throw const DistributorException(DistributorFailure.alreadyRegistered);
+    }
+    final digits = PaymentPhone.normalize(application.phone);
+    if (application.businessName.trim().length < 2 ||
+        !kServiceCities.contains(application.city) ||
+        !PaymentPhone.isCameroonNumber(digits)) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final depot = Distributor(
+      id: 'dep-new-${_seq++}',
+      ownerUserId: kMockOwnerId,
+      businessName: application.businessName.trim(),
+      city: application.city,
+      neighborhood: application.neighborhood.trim(),
+      depotAddress: application.depotAddress.trim(),
+      phone: '+237$digits',
+      registrationNumber: application.registrationNumber.trim(),
+      brandsCarried: application.brandsCarried,
+      createdAt: DateTime.now(),
+    );
+    _distributors.add(depot);
+    ownerDistributorId = depot.id;
+    return depot;
+  }
+
+  @override
+  Future<Distributor> updateProfile({
+    required String id,
+    required String businessName,
+    required String neighborhood,
+    required String depotAddress,
+    required String phone,
+    required List<String> brandsCarried,
+  }) async {
+    _replaceDistributor(
+      id,
+      (depot) => depot.copyWith(
+        businessName: businessName.trim(),
+        neighborhood: neighborhood.trim(),
+        depotAddress: depotAddress.trim(),
+        phone: phone.trim(),
+        brandsCarried: brandsCarried,
+      ),
+    );
+    return _find(id)!;
+  }
+
+  @override
+  Future<Distributor> setOpen(String id, bool isOpen) async {
+    _requireApprovedOwn(id);
+    _replaceDistributor(id, (depot) => depot.copyWith(isOpen: isOpen));
+    return _find(id)!;
+  }
+
+  void _replaceDistributor(
+    String id,
+    Distributor Function(Distributor) change,
+  ) {
+    _requireOwn(id);
+    final index = _distributors.indexWhere((depot) => depot.id == id);
+    _distributors[index] = change(_distributors[index]);
+  }
+
+  @override
+  Future<List<Order>> orders(String distributorId) async {
+    _requireOwn(distributorId);
+    return [
+      for (final order in _orders)
+        if (order.distributorId == distributorId) order,
+    ];
+  }
+
+  @override
+  Future<List<GasProduct>> products(String distributorId) async => [
+        for (final product in _products)
+          if (product.distributorId == distributorId) product,
+      ];
+
+  @override
+  Future<List<ShopItem>> shopItems(String distributorId) async => [
+        for (final item in _shopItems)
+          if (item.distributorId == distributorId) item,
+      ];
+
+  @override
+  Future<List<DeliveryZone>> zones(String distributorId) async => [
+        for (final zone in _zones)
+          if (zone.distributorId == distributorId) zone,
+      ];
+
+  @override
+  Future<List<Rider>> riders(String distributorId) async {
+    _requireOwn(distributorId);
+    return [
+      for (final rider in _riders)
+        if (rider.distributorId == distributorId) rider,
+    ];
+  }
+
+  @override
+  Future<DistributorEarnings> earnings() async {
+    final summary = earningsSummary;
+    if (summary != null) return summary;
+    final depot = _myApproved;
+    if (depot == null) return DistributorEarnings.empty;
+    final delivered = [
+      for (final order in _orders)
+        if (order.distributorId == depot.id &&
+            order.status == OrderStatus.delivered)
+          order,
+    ];
+    final cash = delivered
+        .where((order) => order.paymentMethod == PaymentMethod.cashOnDelivery)
+        .fold(0, (sum, order) => sum + order.totalFcfa);
+    final gmv = delivered.fold(0, (sum, order) => sum + order.totalFcfa);
+    return DistributorEarnings(
+      todayOrders: delivered.length,
+      todayCashFcfa: cash,
+      weekOrders: delivered.length,
+      weekCashFcfa: cash,
+      todayCommissionFcfa: (gmv * depot.commissionRate).round(),
+      weekCommissionFcfa: (gmv * depot.commissionRate).round(),
+      pendingOrders: _orders
+          .where((order) =>
+              order.distributorId == depot.id && order.status.isActive)
+          .length,
+    );
+  }
+
+  @override
+  Future<GasProduct> saveProduct({
+    String? id,
+    required String distributorId,
+    required String brand,
+    required double sizeKg,
+    required int priceFcfa,
+    required bool isAvailable,
+    int sortOrder = 100,
+  }) async {
+    _requireApprovedOwn(distributorId);
+    if (brand.trim().isEmpty || sizeKg <= 0 || priceFcfa <= 0) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final index =
+        id == null ? -1 : _products.indexWhere((product) => product.id == id);
+    if (id != null && index < 0) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    final product = GasProduct(
+      id: id ?? 'gas-new-${_seq++}',
+      brand: brand.trim(),
+      sizeKg: sizeKg,
+      priceFcfa: priceFcfa,
+      accentValue: 0xFF1C6DD0,
+      cylinderValue: 0xFF1C6DD0,
+      isAvailable: isAvailable,
+      distributorId: distributorId,
+    );
+    if (index >= 0) {
+      _products[index] = product;
+    } else {
+      _products.add(product);
+    }
+    return product;
+  }
+
+  @override
+  Future<ShopItem> saveShopItem({
+    String? id,
+    required String distributorId,
+    required String nameEn,
+    required String nameFr,
+    required String category,
+    required int priceFcfa,
+    required int stockQty,
+    required bool isAvailable,
+    String? imageUrl,
+    int sortOrder = 0,
+  }) async {
+    _requireApprovedOwn(distributorId);
+    if (nameEn.trim().isEmpty || nameFr.trim().isEmpty || priceFcfa <= 0) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final index =
+        id == null ? -1 : _shopItems.indexWhere((item) => item.id == id);
+    if (id != null && index < 0) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    final existing = index >= 0 ? _shopItems[index] : null;
+    final item = ShopItem(
+      id: id ?? 'shop-new-${_seq++}',
+      nameEn: nameEn.trim(),
+      nameFr: nameFr.trim(),
+      category: category,
+      priceFcfa: priceFcfa,
+      stockQty: stockQty,
+      isAvailable: isAvailable,
+      sortOrder: sortOrder == 0 ? (existing?.sortOrder ?? 0) : sortOrder,
+      imageUrl: imageUrl?.trim().isEmpty ?? true
+          ? existing?.imageUrl
+          : imageUrl!.trim(),
+      distributorId: distributorId,
+    );
+    if (index >= 0) {
+      _shopItems[index] = item;
+    } else {
+      _shopItems.add(item);
+    }
+    return item;
+  }
+
+  @override
+  Future<String> uploadShopImage({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    if (_myApproved == null) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    if (bytes.isEmpty) {
+      throw const DistributorException(DistributorFailure.unavailable);
+    }
+    return 'https://mock.supabase.co/storage/v1/object/public/'
+        '$kShopImagesBucket/${_seq++}-$fileName';
+  }
+
+  @override
+  Future<DeliveryZone> saveZone({
+    String? id,
+    required String distributorId,
+    required String city,
+    required String neighborhood,
+    required int feeFcfa,
+  }) async {
+    _requireApprovedOwn(distributorId);
+    if (neighborhood.trim().isEmpty || feeFcfa < 0) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final index =
+        id == null ? -1 : _zones.indexWhere((zone) => zone.id == id);
+    if (id != null && index < 0) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    final zone = DeliveryZone(
+      id: id ?? 'zone-new-${_seq++}',
+      name: '${neighborhood.trim()}, $city',
+      feeFcfa: feeFcfa,
+      latitude: 4.148,
+      longitude: 9.293,
+      city: city,
+      distributorId: distributorId,
+    );
+    if (index >= 0) {
+      _zones[index] = zone;
+    } else {
+      _zones.add(zone);
+    }
+    return zone;
+  }
+
+  @override
+  Future<void> deleteZone(String id) async {
+    final index = _zones.indexWhere((zone) => zone.id == id);
+    if (index < 0) return;
+    _requireOwn(_zones[index].distributorId);
+    _zones.removeAt(index);
+  }
+
+  @override
+  Future<Rider> saveRider({
+    String? id,
+    required String distributorId,
+    required String name,
+    required String phone,
+    required String plate,
+    required String city,
+    String vehicleType = 'motorbike',
+    String? idNumber,
+    bool usesApp = true,
+    bool isOnline = false,
+    RiderApproval approvalStatus = RiderApproval.approved,
+  }) async {
+    final depot = _requireOwn(distributorId);
+    if (city != depot.city) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final digits = PaymentPhone.normalize(phone);
+    if (name.trim().length < 2 ||
+        !PaymentPhone.isCameroonNumber(digits) ||
+        plate.trim().isEmpty) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final index =
+        id == null ? -1 : _riders.indexWhere((rider) => rider.id == id);
+    if (id != null && index < 0) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    final rider = Rider(
+      id: id ?? 'rider-new-${_seq++}',
+      name: name.trim(),
+      bikePlate: plate.trim().toUpperCase(),
+      phone: '+237$digits',
+      userId: index >= 0 ? _riders[index].userId : null,
+      city: city,
+      vehicleType: vehicleType,
+      idNumber: idNumber?.trim(),
+      usesApp: usesApp,
+      approvalStatus: approvalStatus,
+      isOnline: isOnline,
+      distributorId: distributorId,
+    );
+    if (index >= 0) {
+      _riders[index] = rider;
+    } else {
+      _riders.add(rider);
+    }
+    return rider;
+  }
+
+  @override
+  Future<Rider> setRiderApproval(String id, RiderApproval approval) async {
+    final index = _riders.indexWhere((rider) => rider.id == id);
+    if (index < 0) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    _requireOwn(_riders[index].distributorId);
+    final updated = _riders[index].copyWith(
+      approvalStatus: approval,
+      isOnline: approval.isApproved ? null : false,
+    );
+    _riders[index] = updated;
+    return updated;
+  }
+
+  @override
+  Future<Order> assignRider(
+    Order order,
+    Rider rider, {
+    bool? isTracked,
+  }) async {
+    if (rider.distributorId != order.distributorId) {
+      throw const DistributorException(DistributorFailure.rejected);
+    }
+    _requireApprovedOwn(order.distributorId);
+    return _replace(
+      order.copyWith(
+        rider: rider,
+        riderId: rider.id,
+        isTracked: isTracked ?? rider.usesApp,
+      ),
+    );
+  }
+
+  @override
+  Future<Order> advanceOrder(Order order) async {
+    _requireApprovedOwn(order.distributorId);
+    final next = order.status.next;
+    if (next == null) {
+      throw const DistributorException(DistributorFailure.rejected);
+    }
+    return _replace(order.copyWith(
+      status: next,
+      rawStatus: next.id,
+      paymentStatus: next == OrderStatus.delivered &&
+              order.paymentMethod == PaymentMethod.cashOnDelivery
+          ? PaymentStatus.paid
+          : null,
+    ));
+  }
+
+  @override
+  Future<Order> completeOrder(Order order) async {
+    // Walks the remaining journey steps, so an order taken straight from the
+    // queue lands delivered exactly like the ops console closes it.
+    var next = order;
+    for (var step = 0;
+        step < OrderStatus.journey.length && next.status.isActive;
+        step++) {
+      next = await advanceOrder(next);
+    }
+    return next;
+  }
+
+  Order _replace(Order order) {
+    final index = _orders.indexWhere((row) => row.id == order.id);
+    if (index >= 0) {
+      _orders[index] = order;
+    } else {
+      _orders.add(order);
+    }
+    return order;
+  }
+
+  @override
+  Future<List<Distributor>> all() async => List.of(_distributors);
+
+  @override
+  Future<Distributor> setApproval(
+    String id,
+    DistributorApproval status,
+  ) async {
+    if (!isPlatformAdmin) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    _replaceAny(id, (depot) => depot.copyWith(approvalStatus: status));
+    return _find(id)!;
+  }
+
+  @override
+  Future<Distributor> setCommission(String id, double rate) async {
+    if (!isPlatformAdmin) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    if (rate < 0 || rate > 0.5) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    _replaceAny(id, (depot) => depot.copyWith(commissionRate: rate));
+    return _find(id)!;
+  }
+
+  void _replaceAny(String id, Distributor Function(Distributor) change) {
+    final index = _distributors.indexWhere((depot) => depot.id == id);
+    if (index < 0) {
+      throw const DistributorException(DistributorFailure.unavailable);
+    }
+    _distributors[index] = change(_distributors[index]);
+  }
+
+  @override
+  Future<List<PlatformAnalyticsRow>> analytics() async {
+    final perDepot = <PlatformAnalyticsRow>[
+      for (final depot in _distributors)
+        PlatformAnalyticsRow(
+          scope: 'distributor',
+          city: depot.city,
+          distributorId: depot.id,
+          businessName: depot.businessName,
+          ordersCount: _orders
+              .where((order) =>
+                  order.distributorId == depot.id &&
+                  order.status != OrderStatus.cancelled)
+              .length,
+          gmvFcfa: _orders
+              .where((order) =>
+                  order.distributorId == depot.id &&
+                  order.status != OrderStatus.cancelled)
+              .fold(0, (sum, order) => sum + order.totalFcfa),
+          commissionFcfa: (_orders
+                      .where((order) =>
+                          order.distributorId == depot.id &&
+                          order.status == OrderStatus.delivered)
+                      .fold(0, (sum, order) => sum + order.totalFcfa) *
+                  depot.commissionRate)
+              .round(),
+        ),
+    ];
+    final cities = <String, List<PlatformAnalyticsRow>>{};
+    for (final row in perDepot) {
+      cities.putIfAbsent(row.city, () => []).add(row);
+    }
+    final cityRows = [
+      for (final entry in cities.entries)
+        PlatformAnalyticsRow(
+          scope: 'city',
+          city: entry.key,
+          ordersCount: entry.value.fold(0, (sum, row) => sum + row.ordersCount),
+          gmvFcfa: entry.value.fold(0, (sum, row) => sum + row.gmvFcfa),
+          commissionFcfa:
+              entry.value.fold(0, (sum, row) => sum + row.commissionFcfa),
+        ),
+    ];
+    final platform = PlatformAnalyticsRow(
+      scope: 'platform',
+      city: 'All Cities',
+      ordersCount: perDepot.fold(0, (sum, row) => sum + row.ordersCount),
+      gmvFcfa: perDepot.fold(0, (sum, row) => sum + row.gmvFcfa),
+      commissionFcfa: perDepot.fold(0, (sum, row) => sum + row.commissionFcfa),
+    );
+    return [platform, ...cityRows, ...perDepot];
+  }
+}
+
+/// The four seeded depots the demo marketplace and tests share.
+List<Distributor> demoDistributors() => const [
+      Distributor(
+        id: 'dep-buea',
+        ownerUserId: kMockOwnerId,
+        businessName: 'Molyko Gas Hub',
+        city: 'Buea',
+        neighborhood: 'Molyko',
+        depotAddress: 'Molyko, opposite the University gate',
+        phone: '+237677451821',
+        brandsCarried: ['Tradex', 'Total', 'SCTM', 'Bocom'],
+        approvalStatus: DistributorApproval.approved,
+        rating: 4.9,
+      ),
+      Distributor(
+        id: 'dep-limbe',
+        ownerUserId: 'mock-owner-limbe',
+        businessName: 'Limbe Coastal Gas',
+        city: 'Limbe',
+        neighborhood: 'Mile 4',
+        depotAddress: 'Mile 4, beside the market',
+        phone: '+237677451822',
+        brandsCarried: ['Tradex', 'Bocom'],
+        approvalStatus: DistributorApproval.approved,
+        rating: 4.6,
+      ),
+      Distributor(
+        id: 'dep-douala',
+        ownerUserId: 'mock-owner-douala',
+        businessName: 'Akwa Gas Point',
+        city: 'Douala',
+        neighborhood: 'Akwa',
+        depotAddress: 'Akwa, boulevard de la Liberté',
+        phone: '+237677451823',
+        brandsCarried: ['Tradex', 'Total'],
+        approvalStatus: DistributorApproval.approved,
+        rating: 4.5,
+      ),
+      Distributor(
+        id: 'dep-yaounde',
+        ownerUserId: 'mock-owner-yaounde',
+        businessName: 'Bastos Energy',
+        city: 'Yaoundé',
+        neighborhood: 'Bastos',
+        depotAddress: 'Bastos, near the Russian embassy',
+        phone: '+237677451824',
+        brandsCarried: ['Total', 'SCTM'],
+        approvalStatus: DistributorApproval.approved,
+        rating: 4.4,
+      ),
+    ];
+
+List<GasProduct> demoProductsFor(Distributor depot) => [
+      for (final product in demoProducts)
+        GasProduct(
+          id: '${depot.id}-${product.id}',
+          brand: product.brand,
+          sizeKg: product.sizeKg,
+          priceFcfa: product.priceFcfa,
+          accentValue: product.accentValue,
+          cylinderValue: product.cylinderValue,
+          isAvailable: product.isAvailable,
+          distributorId: depot.id,
+        ),
+    ];
+
+List<ShopItem> demoShopItemsFor(Distributor depot) => [
+      for (final item in demoShopItems)
+        ShopItem(
+          id: '${depot.id}-${item.id}',
+          nameEn: item.nameEn,
+          nameFr: item.nameFr,
+          category: item.category,
+          priceFcfa: item.priceFcfa,
+          stockQty: item.stockQty,
+          isAvailable: item.isAvailable,
+          sortOrder: item.sortOrder,
+          distributorId: depot.id,
+        ),
+    ];
+
+/// Starter neighbourhoods per city, mirroring the seeded database zones.
+List<DeliveryZone> demoZonesFor(Distributor depot) {
+  final neighborhoods = switch (depot.city) {
+    'Limbe' => const [
+        ('Mile 4', 2500, 4.0230, 9.2078),
+        ('Down Beach', 3000, 4.0148, 9.2095),
+        ('Newtown', 2800, 4.0180, 9.1990),
+        ('Bota', 2200, 4.0290, 9.1830),
+      ],
+    'Douala' => const [
+        ('Akwa', 1500, 4.0500, 9.7000),
+        ('Bonapriso', 1800, 4.0300, 9.6900),
+        ('Bonamoussadi', 2000, 4.0900, 9.7400),
+        ('Makepe', 1800, 4.0700, 9.7600),
+      ],
+    'Yaoundé' => const [
+        ('Bastos', 1500, 3.8900, 11.5100),
+        ('Biyem-Assi', 1800, 3.8300, 11.4900),
+        ('Mvan', 2000, 3.8200, 11.5300),
+        ('Odza', 2500, 3.8000, 11.5200),
+      ],
+    _ => const [
+        ('Molyko', 800, 4.1480, 9.2930),
+        ('Great Soppo', 1200, 4.1660, 9.2750),
+        ('Mile 17', 1500, 4.1330, 9.2900),
+        ('Bokwango', 1000, 4.1465, 9.2570),
+      ],
+  };
+  return [
+    for (final (name, fee, lat, lng) in neighborhoods)
+      DeliveryZone(
+        id: '${depot.id}-zone-${name.toLowerCase().replaceAll(' ', '-')}',
+        name: '$name, ${depot.city}',
+        feeFcfa: fee,
+        latitude: lat,
+        longitude: lng,
+        city: depot.city,
+        distributorId: depot.id,
+      ),
+  ];
+}

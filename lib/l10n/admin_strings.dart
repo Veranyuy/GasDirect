@@ -70,6 +70,8 @@ class AdminStrings {
   String get tabZones => _s('Zones', 'Zones');
   String get tabSales => _s('Sales', 'Ventes');
   String get tabTeam => _s('Team', 'Équipe');
+  String get tabDistributors => _s('Distributors', 'Distributeurs');
+  String get tabAnalytics => _s('Analytics', 'Analyses');
 
   String get ordersTitle => _s('Orders control', 'Contrôle des commandes');
   String get stockTitle => _s('Cylinders & shop', 'Bouteilles & boutique');

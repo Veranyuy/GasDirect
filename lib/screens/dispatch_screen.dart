@@ -10,6 +10,7 @@ import '../models/rider.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
+import '../utils/payment_phone.dart';
 import '../utils/phone_call.dart';
 import '../widgets/gaz_top_bar.dart';
 
@@ -301,7 +302,18 @@ class _DispatchScreenState extends State<DispatchScreen> {
   /// One-tap call for the rider's customer (`tel:`).
   Future<void> _call(String phone) async {
     final t = GazScope.of(context).t;
-    if (!await callPhone(phone) && mounted) _snack(t.callUnavailable);
+    final result = await callPhone(phone);
+    if (!mounted) return;
+    switch (result) {
+      case PhoneCallResult.diallerOpened:
+        return;
+      // The web build cannot tell whether a dialler answered, so hand the
+      // number back instead of leaving the tap silent.
+      case PhoneCallResult.noDialler:
+        _snack(t.callNoDialler(PaymentPhone.pretty(phone)));
+      case PhoneCallResult.unavailable:
+        _snack(t.callUnavailable);
+    }
   }
 
   Future<void> _assignRider(Order order) async {
