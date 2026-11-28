@@ -6,6 +6,7 @@ import '../models/distributor.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
+import '../widgets/city_picker_field.dart';
 import '../widgets/gaz_top_bar.dart';
 
 /// The "Become a Dispatch Rider" form.
@@ -42,6 +43,8 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
     if (_prefilled) return;
     _prefilled = true;
     final state = GazScope.of(context);
+    // The rider applies for the city the app is browsing, not a fixed one.
+    _city = state.city;
     _name.text = state.customerName;
     _phone.text = PaymentPhone.pretty(state.paymentPhone);
     _adoptAccountProfile(state);
@@ -185,27 +188,18 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
                     keyboardType: TextInputType.phone,
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
+                  CityPickerField(
                     key: const ValueKey('rider-apply-city'),
-                    initialValue: _city,
-                    decoration: InputDecoration(
-                      labelText: t.riderCity,
-                      isDense: true,
-                    ),
-                    items: [
-                      for (final city in kServiceCities)
-                        DropdownMenuItem(value: city, child: Text(city)),
-                    ],
-                    onChanged: _busy
-                        ? null
-                        : (value) {
-                            if (value == null || value == _city) return;
-                            setState(() {
-                              _city = value;
-                              _distributorId = null;
-                            });
-                            _loadDepots(state);
-                          },
+                    label: t.riderCity,
+                    value: _city,
+                    enabled: !_busy,
+                    onChanged: (city) {
+                      setState(() {
+                        _city = city;
+                        _distributorId = null;
+                      });
+                      _loadDepots(state);
+                    },
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(

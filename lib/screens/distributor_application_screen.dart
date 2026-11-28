@@ -6,6 +6,7 @@ import '../models/distributor.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
+import '../widgets/city_picker_field.dart';
 import '../widgets/gaz_top_bar.dart';
 
 /// "Register as a Gas Distributor": the depot details the platform owner
@@ -181,15 +182,12 @@ class _DistributorApplicationScreenState
                     ),
                   ),
                   const SizedBox(height: 12),
-                  _Label(strings.cityLabel),
-                  DropdownButtonFormField<String>(
-                    initialValue: _city,
-                    items: [
-                      for (final city in kServiceCities)
-                        DropdownMenuItem(value: city, child: Text(city)),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _city = value ?? _city),
+                  CityPickerField(
+                    key: const ValueKey('distributor-city'),
+                    label: strings.cityLabel,
+                    value: _city,
+                    enabled: !_saving,
+                    onChanged: (city) => setState(() => _city = city),
                   ),
                   const SizedBox(height: 12),
                   _Label(strings.depotNeighborhood),

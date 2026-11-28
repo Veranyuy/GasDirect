@@ -6,7 +6,7 @@ import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/admin/admin_ui.dart';
 
-/// Delivery fees for Buea & Limbe. The rider roster and its approvals live in
+/// Delivery fees per city. The rider roster and its approvals live in
 /// the Riders tab.
 class AdminZonesTab extends StatefulWidget {
   const AdminZonesTab({super.key});

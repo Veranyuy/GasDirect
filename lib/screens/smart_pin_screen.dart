@@ -92,7 +92,8 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
   }
 
   /// Drops the pin on the device fix. The existing coverage guardrail then
-  /// prices the zone, and keeps Confirm disabled outside Buea & Limbe.
+  /// prices the zone, and keeps Confirm disabled when the pin lands in a spot
+  /// the selected depot cannot price.
   Future<void> _usePresentLocation() async {
     if (_locating) return;
     final t = GazScope.of(context).t;

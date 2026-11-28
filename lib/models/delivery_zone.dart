@@ -56,7 +56,7 @@ class DeliveryZone {
       };
 }
 
-/// Launch coverage: Buea and Limbe only (mirrors the Supabase catalog).
+/// The launch catalogue's zones (the database now holds every city's zones).
 const List<DeliveryZone> demoZones = [
   DeliveryZone(
     id: 'molyko',

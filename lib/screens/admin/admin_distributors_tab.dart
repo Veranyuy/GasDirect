@@ -205,7 +205,7 @@ class _AdminDistributorsTabState extends State<AdminDistributorsTab> {
   }
 }
 
-/// Shared city filter chip row (All Cities + the four service cities).
+/// Shared city filter chip row (All Cities + the curated Cameroonian cities).
 class AdminCityFilter extends StatelessWidget {
   const AdminCityFilter({
     super.key,
@@ -220,7 +220,7 @@ class AdminCityFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final options = ['All Cities', ...kServiceCities];
+    final options = ['All Cities', ...kCameroonCities];
     return SizedBox(
       height: 34,
       child: ListView.separated(

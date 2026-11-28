@@ -22,7 +22,7 @@ FilledButton _confirmButton(WidgetTester tester, String label) =>
     tester.widget<FilledButton>(find.widgetWithText(FilledButton, label));
 
 void main() {
-  testWidgets('pin outside Buea & Limbe is blocked until a covered pin is set',
+  testWidgets('a pin no depot can price stays blocked until one can',
       (tester) async {
     // Tall surface: the bottom sheet must not cover the Limbe half of the map.
     tester.view.physicalSize = const Size(430, 900);
@@ -39,7 +39,8 @@ void main() {
 
     expect(
       find.text(
-        'GazDirect currently delivers only in Buea & Limbe — expanding soon!',
+        'We can’t price this spot yet — drop the pin on a neighbourhood a '
+        'depot serves.',
       ),
       findsOneWidget,
     );
@@ -54,7 +55,8 @@ void main() {
 
     expect(
       find.text(
-        'GazDirect currently delivers only in Buea & Limbe — expanding soon!',
+        'We can’t price this spot yet — drop the pin on a neighbourhood a '
+        'depot serves.',
       ),
       findsNothing,
     );
@@ -76,8 +78,8 @@ void main() {
 
     expect(
       find.text(
-        'GazDirect livre actuellement uniquement à Buea et Limbe — '
-        'd’autres zones arrivent bientôt !',
+        'Impossible de chiffrer ce point pour l’instant — placez le repère sur '
+        'un quartier desservi par un dépôt.',
       ),
       findsOneWidget,
     );

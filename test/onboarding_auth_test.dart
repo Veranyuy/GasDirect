@@ -148,21 +148,21 @@ void main() {
     expect(image.fit, BoxFit.contain);
     expect(image.alignment, Alignment.center);
 
-    // Full width of the 586x713 plate: 360 wide, 438 tall, centred, with
+    // Full width of the 768x1376 plate: 360 wide, 645 tall, centred, with
     // charcoal above and below instead of cropped sides.
     final art = tester.getRect(find.byKey(const ValueKey('onboarding-hero')));
     expect(art.width, closeTo(page.width, 0.5));
-    expect(art.height, closeTo(page.width * 713 / 586, 0.5));
+    expect(art.height, closeTo(page.width * 1376 / 768, 0.5));
     expect(art.center.dx, closeTo(page.center.dx, 0.5));
 
     // The invisible CTA sits exactly on the pill painted into the picture.
     final cta = tester.getRect(
       find.byKey(const ValueKey('onboarding-continue')),
     );
-    expect(cta.left, closeTo(art.left + 0.0648 * art.width, 0.5));
-    expect(cta.right, closeTo(art.left + 0.9061 * art.width, 0.5));
-    expect(cta.top, closeTo(art.top + 0.8640 * art.height, 0.5));
-    expect(cta.bottom, closeTo(art.top + 0.9593 * art.height, 0.5));
+    expect(cta.left, closeTo(art.left + 0.0625 * art.width, 0.5));
+    expect(cta.right, closeTo(art.left + 0.9375 * art.width, 0.5));
+    expect(cta.top, closeTo(art.top + 0.8866 * art.height, 0.5));
+    expect(cta.bottom, closeTo(art.top + 0.9535 * art.height, 0.5));
   });
 
   testWidgets('the tall slides also keep their full width on a 360px phone',
@@ -257,11 +257,11 @@ void main() {
       size: const Size(1200, 800),
     );
 
-    // Height is the short axis here, so the 586x713 plate is full height and
+    // Height is the short axis here, so the 768x1376 plate is full height and
     // centred with room on either side instead of being cropped to fill.
     final art = tester.getRect(find.byKey(const ValueKey('onboarding-hero')));
     expect(art.height, closeTo(800, 0.5));
-    expect(art.width, closeTo(800 * 586 / 713, 0.5));
+    expect(art.width, closeTo(800 * 768 / 1376, 0.5));
     expect(art.center.dx, closeTo(600, 0.5));
 
     // Nothing above or below to melt, and both sides carry the picture out to

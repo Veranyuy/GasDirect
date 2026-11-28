@@ -117,7 +117,10 @@ class SupabaseGasRepository implements GasRepository {
     // so a tampered value cannot move an order between distributors.
     final city = draft.city.isNotEmpty
         ? draft.city
-        : await _cityFor(neighborhood);
+        : await _cityFor(
+            neighborhood,
+            distributorId: draft.distributorId,
+          );
     final hasGas = draft.hasGas;
     final inserted = await _client
         .from('orders')
@@ -154,19 +157,26 @@ class SupabaseGasRepository implements GasRepository {
     return orderFromRow(inserted);
   }
 
-  /// GazDirect delivers in Buea and Limbe only; the zone row owns the city.
-  Future<String> _cityFor(String neighborhood) async {
+  /// The zone row owns the city. The lookup stays inside the order's own depot,
+  /// so a neighbourhood priced by two depots cannot pick the wrong town; the
+  /// insert trigger re-derives the city from the depot anyway.
+  Future<String> _cityFor(String neighborhood, {String? distributorId}) async {
     try {
-      final row = await _client
+      final query = _client
           .from('delivery_zones')
           .select('city')
-          .eq('neighborhood', neighborhood)
-          .maybeSingle();
-      final city = row?['city'] as String?;
-      if (city != null && city.isNotEmpty) return city;
+          .eq('neighborhood', neighborhood);
+      final scoped = distributorId == null || distributorId.isEmpty
+          ? query
+          : query.eq('distributor_id', distributorId);
+      final rows = await scoped.limit(1);
+      if (rows.isNotEmpty) {
+        final city = rows.first['city'] as String?;
+        if (city != null && city.isNotEmpty) return city;
+      }
     } catch (error) {
       debugPrint('GazDirect: zone lookup failed ($error)');
     }
-    return 'Buea';
+    return '';
   }
 }

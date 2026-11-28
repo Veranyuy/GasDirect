@@ -215,7 +215,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
     final name = application.businessName.trim();
     final phone = PaymentPhone.normalize(application.phone);
     if (name.length < 2 ||
-        !kServiceCities.contains(application.city) ||
+        normalizeCity(application.city).length < 2 ||
         !PaymentPhone.isCameroonNumber(phone)) {
       throw const DistributorException(DistributorFailure.invalid);
     }
@@ -225,7 +225,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
           .insert({
             'owner_user_id': uid,
             'business_name': name,
-            'city': application.city,
+            'city': normalizeCity(application.city),
             'neighborhood': application.neighborhood.trim(),
             'depot_address': application.depotAddress.trim(),
             'phone': '+237$phone',
@@ -983,7 +983,7 @@ class MockDistributorGateway implements DistributorGateway {
     }
     final digits = PaymentPhone.normalize(application.phone);
     if (application.businessName.trim().length < 2 ||
-        !kServiceCities.contains(application.city) ||
+        normalizeCity(application.city).length < 2 ||
         !PaymentPhone.isCameroonNumber(digits)) {
       throw const DistributorException(DistributorFailure.invalid);
     }
@@ -991,7 +991,7 @@ class MockDistributorGateway implements DistributorGateway {
       id: 'dep-new-${_seq++}',
       ownerUserId: kMockOwnerId,
       businessName: application.businessName.trim(),
-      city: application.city,
+      city: normalizeCity(application.city),
       neighborhood: application.neighborhood.trim(),
       depotAddress: application.depotAddress.trim(),
       phone: '+237$digits',

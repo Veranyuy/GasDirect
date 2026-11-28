@@ -55,9 +55,9 @@ class AuthStrings {
       _s('Create your account', 'Créez votre compte');
   String get signInTitle => _s('Welcome back', 'Bon retour');
   String get signUpSubtitle => _s(
-        'Order gas and extras in Buea & Limbe, and keep every delivery in one '
+        'Order gas and extras across Cameroon, and keep every delivery in one '
             'place.',
-        'Commandez gaz et extras à Buéa et Limbé, et gardez toutes vos '
+        'Commandez gaz et extras partout au Cameroun, et gardez toutes vos '
             'livraisons au même endroit.',
       );
   String get signInSubtitle => _s(

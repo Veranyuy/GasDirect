@@ -393,7 +393,8 @@ class AppState extends ChangeNotifier {
   /// The gateway the distributor portal and the platform console call.
   DistributorGateway get distributorApi => _market;
 
-  /// The city the customer is browsing (Buea, Limbe, Douala or Yaoundé).
+  /// The city the customer is browsing — any Cameroonian town, shortlisted or
+  /// typed by hand.
   String get city => _selectedCity;
 
   /// Every approved depot in [city], open or closed, so a closed depot still
@@ -462,8 +463,9 @@ class AppState extends ChangeNotifier {
   /// Switches the marketplace city, persisted on the device and, for a
   /// signed-in customer, on the account.
   Future<void> setCity(String next) async {
-    if (!kServiceCities.contains(next) || next == _selectedCity) return;
-    _selectedCity = next;
+    final city = normalizeCity(next);
+    if (city.isEmpty || city == _selectedCity) return;
+    _selectedCity = city;
     _selectedDistributorId = null;
     // Extras belong to a depot in the old city and cannot be checked out here.
     _cart.clear();
@@ -471,10 +473,10 @@ class AppState extends ChangeNotifier {
     _selectedDistributorId = selectedDistributor?.id;
     _syncZoneToDistributor();
     notifyListeners();
-    await CityPrefs.save(next);
+    await CityPrefs.save(city);
     if (isSignedIn) {
       try {
-        await _authGateway.savePreferredCity(next);
+        await _authGateway.savePreferredCity(city);
       } catch (error) {
         debugPrint('GazDirect: preferred city not synced ($error)');
       }

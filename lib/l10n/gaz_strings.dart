@@ -44,7 +44,7 @@ class GazStrings {
         'Describe your gate or landmark…',
         'Décrivez votre portail ou un repère…',
       );
-  String get serviceCities => 'Buea · Limbe';
+  String get serviceCities => _s('Across Cameroon', 'Partout au Cameroun');
   String get cityBuea => 'Buea';
   String get cityLimbe => 'Limbe';
 
@@ -81,8 +81,8 @@ class GazStrings {
       );
   String get outsideCoverage => _s('Outside coverage', 'Hors zone desservie');
   String get outsideCoverageBanner => _s(
-        'GazDirect currently delivers only in Buea & Limbe — expanding soon!',
-        'GazDirect livre actuellement uniquement à Buea et Limbe — d’autres zones arrivent bientôt !',
+        'We can’t price this spot yet — drop the pin on a neighbourhood a depot serves.',
+        'Impossible de chiffrer ce point pour l’instant — placez le repère sur un quartier desservi par un dépôt.',
       );
   String get dragPinHint => _s(
         'Drag the pin to your exact gate',
@@ -96,8 +96,8 @@ class GazStrings {
         'Repère placé sur votre position actuelle',
       );
   String get locationOutOfArea => _s(
-        'Your position is outside Buea & Limbe — drop the pin in a covered area.',
-        'Votre position est hors de Buea et Limbe — placez le repère dans une zone desservie.',
+        'Your position is not in a priced delivery area — drop the pin on your neighbourhood.',
+        'Votre position n’est pas dans une zone de livraison tarifée — placez le repère sur votre quartier.',
       );
 
   /// One message per GPS failure; manual pin selection always stays available.
@@ -297,7 +297,7 @@ class GazStrings {
       };
   String riderAway(String name) =>
       _s('$name is on the way', '$name est en route');
-  String get recentred => _s('Recentred on Buea', 'Recentré sur Buea');
+  String get recentred => _s('Recentred on your area', 'Recentré sur votre zone');
   String get trackingLinkCopied =>
       _s('Tracking link copied', 'Lien de suivi copié');
   String calling(String name) => _s('Calling $name…', 'Appel de $name…');
@@ -518,8 +518,8 @@ class GazStrings {
   String get riderApplyTitle =>
       _s('Become a Dispatch Rider', 'Devenir livreur');
   String get riderApplyBody => _s(
-        'Deliver gas around Buea and Limbe. Our team reviews every application before it goes live.',
-        'Livrez du gaz à Buea et Limbe. Notre équipe vérifie chaque candidature avant sa mise en service.',
+        'Deliver gas in your city. Our team reviews every application before it goes live.',
+        'Livrez du gaz dans votre ville. Notre équipe vérifie chaque candidature avant sa mise en service.',
       );
   String get riderGuestPrompt => _s(
         'Create an account or sign in to apply — rider applications are tied to your GazDirect login.',

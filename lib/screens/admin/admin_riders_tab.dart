@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/admin_strings.dart';
+import '../../models/distributor.dart';
 import '../../models/rider.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
@@ -602,8 +603,8 @@ class _PhoneRiderDialogState extends State<_PhoneRiderDialog> {
               initialValue: _city,
               decoration: InputDecoration(labelText: s.riderCity, isDense: true),
               items: [
-                DropdownMenuItem(value: 'Buea', child: Text(s.buea)),
-                DropdownMenuItem(value: 'Limbe', child: Text(s.limbe)),
+                for (final city in kCameroonCities)
+                  DropdownMenuItem(value: city, child: Text(city)),
               ],
               onChanged: (value) {
                 if (value != null) setState(() => _city = value);

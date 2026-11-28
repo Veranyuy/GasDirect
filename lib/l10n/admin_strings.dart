@@ -178,7 +178,7 @@ class AdminStrings {
 
   // Zones & fees ------------------------------------------------------------
   String get deliveryFee => _s('Delivery fee (FCFA)', 'Frais de livraison (FCFA)');
-  String get zonesSection => _s('Buea & Limbe zones', 'Zones Buea & Limbe');
+  String get zonesSection => _s('Delivery zones', 'Zones de livraison');
 
   // Riders & approvals ------------------------------------------------------
   String get ridersTitle => _s('Riders & approvals', 'Livreurs & validations');
@@ -256,7 +256,7 @@ class AdminStrings {
   String get revenue => _s('Revenue', 'Recettes');
   String get buea => 'Buea';
   String get limbe => 'Limbe';
-  String get splitTitle => _s('Buea vs Limbe', 'Buea vs Limbe');
+  String get splitTitle => _s('Orders by city', 'Commandes par ville');
   String get ordersWord => _s('orders', 'commandes');
 
   // Team --------------------------------------------------------------------

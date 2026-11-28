@@ -14,18 +14,19 @@ class CityPrefs {
     try {
       final prefs = await SharedPreferences.getInstance();
       final value = prefs.getString(_key);
-      if (value == null) return null;
-      return kServiceCities.contains(value) ? value : null;
+      if (value == null || value.trim().isEmpty) return null;
+      return normalizeCity(value);
     } catch (_) {
       return null;
     }
   }
 
   static Future<void> save(String city) async {
-    if (!kServiceCities.contains(city)) return;
+    final next = normalizeCity(city);
+    if (next.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_key, city);
+      await prefs.setString(_key, next);
     } catch (_) {
       // A device without storage still keeps the choice for this session.
     }

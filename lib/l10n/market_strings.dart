@@ -19,12 +19,9 @@ class MarketStrings {
         'GazDirect connects you with verified gas distributors in your city.',
         'GazDirect vous met en relation avec des distributeurs de gaz vérifiés de votre ville.',
       );
-  String cityName(String city) => switch (city) {
-        'Limbe' => _s('Limbe', 'Limbe'),
-        'Douala' => _s('Douala', 'Douala'),
-        'Yaoundé' => _s('Yaoundé', 'Yaoundé'),
-        _ => _s('Buea', 'Buea'),
-      };
+  /// City names are proper nouns and read the same in both languages, so the
+  /// stored value — including a town the owner typed themselves — is the label.
+  String cityName(String city) => city;
 
   // Marketplace ------------------------------------------------------------
   String verifiedIn(String city) => _s(
@@ -45,9 +42,11 @@ class MarketStrings {
   String get chooseDepot => _s('Order from this depot', 'Commander ici');
   String get currentDepot => _s('Currently browsing', 'Dépôt sélectionné');
   String noDepotsIn(String city) => _s(
-        'No verified distributor in $city yet — we are onboarding local depots now.',
-        'Aucun distributeur vérifié à $city pour le moment — nous intégrons les dépôts locaux.',
+        'No active distributor in $city yet — know a gas depot here? Invite them to register!',
+        'Aucun distributeur actif à $city pour le moment — un dépôt de gaz près de chez vous ? Invitez-le à s’inscrire !',
       );
+  String get searchCity => _s('Search a city', 'Rechercher une ville');
+  String useCustomCity(String city) => _s('Use “$city”', 'Utiliser « $city »');
   String get noDepotCatalogue => _s(
         'This depot has not published its catalogue yet.',
         'Ce dépôt n’a pas encore publié son catalogue.',

@@ -12,7 +12,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/format.dart';
 import '../../widgets/admin/admin_ui.dart';
 
-/// Live Buea & Limbe queue. Refreshes itself every 20 seconds; every action is
+/// Live city queue. Refreshes itself every 20 seconds; every action is
 /// a database write whose result replaces the card on screen.
 class AdminOrdersTab extends StatefulWidget {
   const AdminOrdersTab({super.key});

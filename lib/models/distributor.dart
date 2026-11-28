@@ -1,6 +1,41 @@
-/// The four cities GazDirect serves. The accent is stored exactly like this in
-/// `distributors.city`, so it is also the value sent to the database.
-const List<String> kServiceCities = ['Buea', 'Limbe', 'Douala', 'Yaoundé'];
+/// The cities GazDirect suggests first, in the order the pickers show them.
+///
+/// The app works nationwide: a depot, rider or customer in a town that is not
+/// on this shortlist can still type their own city, because the database keeps
+/// `city` free text.
+const List<String> kCameroonCities = [
+  'Buea',
+  'Limbe',
+  'Douala',
+  'Yaoundé',
+  'Bamenda',
+  'Bafoussam',
+  'Garoua',
+  'Maroua',
+  'Ngaoundéré',
+  'Bertoua',
+  'Ebolowa',
+  'Kribi',
+  'Kumba',
+  'Nkongsamba',
+  'Dschang',
+  'Foumban',
+  'Tiko',
+  'Mutengene',
+  'Loum',
+  'Mbouda',
+];
+
+/// Trims a typed city and collapses inner runs of spaces, so "  Kumba  " is
+/// stored as `Kumba`.
+String normalizeCity(String raw) =>
+    raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+/// True when [city] is one of the shortlisted names, ignoring case.
+bool isKnownCity(String city) {
+  final wanted = normalizeCity(city).toLowerCase();
+  return kCameroonCities.any((known) => known.toLowerCase() == wanted);
+}
 
 /// Where a distributor stands with the platform owner.
 enum DistributorApproval {

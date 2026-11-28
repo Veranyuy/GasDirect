@@ -132,7 +132,7 @@ void main() {
     expect(_confirm(tester, 'Confirm Location').onPressed, isNotNull);
   });
 
-  testWidgets('GPS outside Buea & Limbe trips the guardrail and blocks Confirm',
+  testWidgets('GPS outside a priced area trips the guardrail and blocks Confirm',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
@@ -149,7 +149,8 @@ void main() {
 
     expect(
       find.text(
-        'Your position is outside Buea & Limbe — drop the pin in a covered area.',
+        'Your position is not in a priced delivery area — drop the pin on your '
+        'neighbourhood.',
       ),
       findsOneWidget,
     );
@@ -165,7 +166,8 @@ void main() {
     expect(find.textContaining('Limbe'), findsWidgets);
     expect(
       find.text(
-        'Your position is outside Buea & Limbe — drop the pin in a covered area.',
+        'Your position is not in a priced delivery area — drop the pin on your '
+        'neighbourhood.',
       ),
       findsNothing,
     );

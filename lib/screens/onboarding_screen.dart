@@ -15,16 +15,17 @@ import 'auth_screen.dart';
 /// the page instead of sitting in a visible frame.
 const Color kOnboardingCanvas = Color(0xFF1E2226);
 
-/// Slide 1: the supplied lady-orders / cargo-tricycle illustration.
+/// Slide 1: the supplied lady-orders / cargo-tricycle illustration that carries
+/// the "ACROSS CAMEROON" headline.
 const String kOnboardingHeroAsset = 'assets/images/onboarding_slide_1.png';
 
 /// Intrinsic size of [kOnboardingHeroAsset].
-const Size kOnboardingHeroSize = Size(586, 713);
+const Size kOnboardingHeroSize = Size(768, 1376);
 
 /// The baked "CONTINUE TO SIGN UP" pill on slide 1, as fractions of the
 /// artwork, so the tap target lands exactly on the painted button at every
-/// width.
-const Rect kOnboardingHeroCta = Rect.fromLTRB(0.0648, 0.8640, 0.9061, 0.9593);
+/// width. Measured from the artwork: x 48–720, y 1220–1312 of 768×1376.
+const Rect kOnboardingHeroCta = Rect.fromLTRB(0.0625, 0.8866, 0.9375, 0.9535);
 
 /// Slides 2 and 3: the tall illustrated screens.
 const String kOnboardingSwapAsset = 'assets/images/onboarding_slide_2.png';
@@ -349,7 +350,7 @@ class _EdgeStrip extends StatelessWidget {
   /// How much of the picture's edge is spread across the band, in logical
   /// pixels. Only the rim itself: a wider slice would drag the content painted
   /// into the artwork up into the band, so keep this narrower than the closest
-  /// thing the artwork draws to its edge (slide one's pill sits ~18px above
+  /// thing the artwork draws to its edge (slide one's pill sits ~64px above
   /// its bottom edge).
   static const double _sample = 4;
 
