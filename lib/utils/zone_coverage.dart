@@ -43,6 +43,28 @@ double distanceKm(
   return math.sqrt(dLat * dLat + dLng * dLng);
 }
 
+/// Up to [limit] neighbourhood captions nearest a point, for labelling a map
+/// with the zones around an order instead of the launch city's names.
+List<String> neighbourhoodLabelsNear(
+  List<DeliveryZone> zones,
+  double latitude,
+  double longitude, {
+  int limit = 3,
+}) {
+  final ordered = [...zones]..sort(
+      (a, b) => distanceKm(latitude, longitude, a.latitude, a.longitude)
+          .compareTo(distanceKm(latitude, longitude, b.latitude, b.longitude)),
+    );
+  final labels = <String>[];
+  for (final zone in ordered) {
+    final label = zone.neighborhood;
+    if (label.isEmpty || labels.contains(label)) continue;
+    labels.add(label);
+    if (labels.length >= limit) break;
+  }
+  return labels;
+}
+
 /// Closest zone to a pin, used to price the delivery.
 ///
 /// Returns null when [zones] is empty, or when the closest one is farther than

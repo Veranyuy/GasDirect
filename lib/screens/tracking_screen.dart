@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../utils/order_refresh.dart';
 import '../utils/payment_phone.dart';
 import '../utils/phone_call.dart';
+import '../utils/zone_coverage.dart';
 import '../widgets/gaz_top_bar.dart';
 import '../widgets/map_backdrop.dart';
 import '../widgets/payment_badge.dart';
@@ -54,6 +55,8 @@ class TrackingScreen extends StatelessWidget {
     final rider = live.rider;
     // A phone-call rider has no live GPS: the map is replaced by a status card.
     final phoneDispatch = !live.isTracked;
+    final mapCity = _orderCity(live, state.city);
+    final mapZones = zonesForCity(state.zones, mapCity);
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -103,8 +106,19 @@ class TrackingScreen extends StatelessWidget {
                     )
                   : Stack(
                 children: [
-                  const Positioned.fill(
-                    child: MapBackdrop(showRoute: true, showLabels: false),
+                  Positioned.fill(
+                    // The order's own town and the zones its depot serves
+                    // there, so a nationwide delivery is never labelled with
+                    // the launch city.
+                    child: MapBackdrop(
+                      showRoute: true,
+                      cityLabel: mapCity,
+                      neighbourhoodLabels: neighbourhoodLabelsNear(
+                        mapZones,
+                        live.latitude,
+                        live.longitude,
+                      ),
+                    ),
                   ),
                   Align(
                     alignment: _deliveryAlignment(live),
@@ -166,6 +180,16 @@ class TrackingScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The town an order belongs to: `orders.city`, else the city suffix of the
+/// zone it was priced with, else the customer's selected city.
+String _orderCity(Order order, String fallback) {
+  final stored = order.city.trim();
+  if (stored.isNotEmpty) return stored;
+  final parts = order.zoneName.split(',');
+  final suffix = parts.length > 1 ? parts.last.trim() : '';
+  return suffix.isNotEmpty ? suffix : fallback;
 }
 
 const double _latMin = 3.95;

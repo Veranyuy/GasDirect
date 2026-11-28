@@ -79,6 +79,35 @@ void main() {
     expect(zoneForPin(douala, 4.1480, 9.2930), isNull);
   });
 
+  test('map captions name the zones around the order, nearest first', () {
+    final douala = [
+      _zone('Bonapriso, Douala', 'Douala', 4.0230, 9.7080),
+      _zone('Makepe, Douala', 'Douala', 4.0720, 9.7450),
+      _zone('Bali, Douala', 'Douala', 4.0510, 9.6900),
+      // A legacy row whose name carries its city.
+      _zone('Molyko, Buea', '', 4.1480, 9.2930),
+    ];
+
+    expect(
+      neighbourhoodLabelsNear(
+        zonesForCity(douala, 'Douala'),
+        4.0500,
+        9.7000,
+        limit: 2,
+      ),
+      ['Bali', 'Bonapriso'],
+    );
+    // A city without zones gets no captions, never the launch city's names.
+    expect(
+      neighbourhoodLabelsNear(
+        zonesForCity(douala, 'Kribi'),
+        2.9400,
+        9.9100,
+      ),
+      isEmpty,
+    );
+  });
+
   test('AdminSales groups every city with sales, biggest revenue first', () {
     final now = DateTime(2026, 11, 28, 15);
     final sales = AdminSales.from([
