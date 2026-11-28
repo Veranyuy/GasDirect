@@ -113,11 +113,26 @@ class SupabaseDispatchGateway implements DispatchGateway {
 
   @override
   Future<List<Rider>> riders() async {
-    final rows = await _db
-        .from('riders')
-        .select()
-        .order('full_name', ascending: true);
-    return [for (final row in rows) riderFromRow(row)];
+    // Only approved riders can take a delivery; a pending application is an
+    // admin-panel decision, not a dispatch option.
+    try {
+      final rows = await _db
+          .from('riders')
+          .select()
+          .eq('approval_status', 'approved')
+          .order('full_name', ascending: true);
+      return [for (final row in rows) riderFromRow(row)];
+    } on PostgrestException catch (error) {
+      // A project that has not run the rider-registration migration yet has no
+      // approval column. Its roster was approved by definition, and the ops
+      // console must keep working either way.
+      if (error.code != '42703') rethrow;
+      final rows = await _db
+          .from('riders')
+          .select()
+          .order('full_name', ascending: true);
+      return [for (final row in rows) riderFromRow(row)];
+    }
   }
 
   @override

@@ -63,7 +63,9 @@ class _AdminOrdersTabState extends State<AdminOrdersTab> {
       if (!mounted) return;
       setState(() {
         _orders = orders;
-        _riders = riders;
+        // A pending or suspended application can never take a delivery, so it
+        // is not offered here.
+        _riders = [for (final rider in riders) if (rider.isApproved) rider];
         _loading = false;
         _error = null;
       });

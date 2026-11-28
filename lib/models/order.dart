@@ -78,6 +78,7 @@ class Order {
     required this.createdAt,
     this.paymentStatus = PaymentStatus.pending,
     this.customerPhone = '',
+    this.customerName = '',
     this.riderId,
     this.rider,
     this.accessories = const [],
@@ -106,6 +107,10 @@ class Order {
 
   /// Contact/wallet number used for delivery and order recovery.
   final String customerPhone;
+
+  /// Name claimed on the account, shown to the assigned rider. Empty when the
+  /// order was placed as a guest without a name.
+  final String customerName;
 
   /// `orders.rider_id`; kept even when the rider payload is fetched through
   /// the privacy-safe RPC instead of an embedded join.
@@ -179,6 +184,7 @@ class Order {
         createdAt: createdAt,
         paymentStatus: paymentStatus ?? this.paymentStatus,
         customerPhone: customerPhone,
+        customerName: customerName,
         city: city ?? this.city,
         rawStatus: rawStatus ?? this.rawStatus,
         isTracked: isTracked ?? this.isTracked,
@@ -200,6 +206,7 @@ class Order {
         'payment_method': paymentMethod.id,
         'payment_status': paymentStatus.id,
         'customer_phone': customerPhone,
+        'customer_name': customerName,
         'city': city,
         'raw_status': rawStatus,
         'is_tracked': isTracked,
@@ -227,6 +234,7 @@ class Order {
         status: OrderStatus.fromId(json['status'] as String?),
         paymentStatus: PaymentStatus.fromId(json['payment_status'] as String?),
         customerPhone: json['customer_phone'] as String? ?? '',
+        customerName: json['customer_name'] as String? ?? '',
         city: json['city'] as String? ?? '',
         rawStatus: json['raw_status'] as String? ?? '',
         isTracked: json['is_tracked'] as bool? ?? true,

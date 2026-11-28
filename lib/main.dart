@@ -13,6 +13,7 @@ import 'data/dispatch_service.dart';
 import 'data/gas_repository.dart';
 import 'data/order_feed.dart';
 import 'data/payment_service.dart';
+import 'data/rider_service.dart';
 import 'data/supabase_gas_repository.dart';
 import 'screens/admin_sign_in_screen.dart';
 import 'screens/splash_screen.dart';
@@ -45,6 +46,7 @@ Future<void> main() async {
       ? MockAdminGateway()
       : const UnavailableAdminGateway();
   AuthGateway auth = const OfflineAuthGateway();
+  RiderGateway riders = const UnavailableRiderGateway();
   try {
     final guestId = await GuestSession.loadOrCreateId();
     await Supabase.initialize(
@@ -58,6 +60,7 @@ Future<void> main() async {
     payments = SupabasePaymentGateway(guestId: guestId);
     admin = SupabaseAdminGateway();
     auth = SupabaseAuthGateway();
+    riders = SupabaseRiderGateway();
   } catch (error) {
     debugPrint('GazDirect: Supabase unavailable ($error)');
   }
@@ -70,6 +73,7 @@ Future<void> main() async {
       payments: payments,
       admin: admin,
       auth: auth,
+      riders: riders,
     ),
   );
 }
@@ -83,6 +87,7 @@ class GazDirectApp extends StatefulWidget {
     this.payments,
     this.admin,
     this.auth,
+    this.riders,
   });
 
   final GasRepository? repository;
@@ -91,6 +96,7 @@ class GazDirectApp extends StatefulWidget {
   final PaymentGateway? payments;
   final AdminGateway? admin;
   final AuthGateway? auth;
+  final RiderGateway? riders;
 
   @override
   State<GazDirectApp> createState() => _GazDirectAppState();
@@ -104,6 +110,7 @@ class _GazDirectAppState extends State<GazDirectApp> {
     payments: widget.payments,
     admin: widget.admin,
     auth: widget.auth,
+    riders: widget.riders,
   );
 
   /// True while an admin route is on top, so the panel can use the whole

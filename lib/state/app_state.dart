@@ -15,6 +15,7 @@ import '../data/onboarding_store.dart';
 import '../data/order_feed.dart';
 import '../data/payment_prefs.dart';
 import '../data/payment_service.dart';
+import '../data/rider_service.dart';
 import '../data/usage_survey_store.dart';
 import '../l10n/gaz_strings.dart';
 import '../models/admin_user.dart';
@@ -43,6 +44,7 @@ class AppState extends ChangeNotifier {
     PaymentGateway? payments,
     AdminGateway? admin,
     AuthGateway? auth,
+    RiderGateway? riders,
     bool? mobileMoneyEnabled,
     bool? demoMode,
     DateTime Function()? clock,
@@ -72,7 +74,11 @@ class AppState extends ChangeNotifier {
             ((demoMode ?? kDebugMode)
                 ? MockAdminGateway()
                 : const UnavailableAdminGateway()),
-        _authGateway = auth ?? const OfflineAuthGateway() {
+        _authGateway = auth ?? const OfflineAuthGateway(),
+        _riderGateway = riders ??
+            ((demoMode ?? kDebugMode)
+                ? MockRiderGateway()
+                : const UnavailableRiderGateway()) {
     if (_demoMode) _seedDemoData();
     _paymentSub = _payments.settlements.listen(_applyPaymentResult);
   }
@@ -83,6 +89,7 @@ class AppState extends ChangeNotifier {
   final PaymentGateway _payments;
   final AdminGateway _admin;
   final AuthGateway _authGateway;
+  final RiderGateway _riderGateway;
 
   /// Ceiling for reads and unlocks; a dead mobile link must resolve into an
   /// error state instead of hanging a spinner.
@@ -267,6 +274,74 @@ class AppState extends ChangeNotifier {
     _accountEmail = await SessionStore.email();
   }
 
+  // --- Rider registration -------------------------------------------------
+
+  /// The signed-in account's rider row, or null before applying. Guests never
+  /// have one, which is what keeps the workspace out of their profile.
+  Rider? _myRider;
+  bool _riderLoaded = false;
+
+  Rider? get myRider => _myRider;
+
+  /// True while the profile is still reading the application on first build.
+  bool get riderLoading => isSignedIn && !_riderLoaded;
+
+  /// Approved riders are the only ones who get the rider workspace; the
+  /// database enforces the same rule on every read and write.
+  bool get isApprovedRider => _myRider?.isApproved ?? false;
+
+  /// Reloads the application, e.g. after sign-in or when Profile comes back.
+  Future<void> loadRiderProfile() async {
+    if (!isSignedIn) {
+      _riderLoaded = true;
+      if (_myRider != null) {
+        _myRider = null;
+        notifyListeners();
+      }
+      return;
+    }
+    try {
+      _myRider = await _bounded(_riderGateway.myProfile());
+    } catch (error) {
+      debugPrint('GazDirect: rider profile unavailable ($error)');
+    }
+    _riderLoaded = true;
+    notifyListeners();
+  }
+
+  /// Throws [RiderException]; the form translates the reason.
+  Future<Rider> applyAsRider(RiderApplication application) async {
+    final rider = await _bounded(_riderGateway.apply(application));
+    _myRider = rider;
+    _riderLoaded = true;
+    notifyListeners();
+    return rider;
+  }
+
+  Future<List<Order>> riderJobs() => _bounded(_riderGateway.jobs());
+
+  Future<DailyCod> riderDailyCod() => _bounded(_riderGateway.todaySummary());
+
+  /// Advances one of the rider's own deliveries; the last step also records
+  /// the cash collected, matching the dispatch console.
+  Future<Order> riderAdvance(Order order) async {
+    final updated = await _bounded(_riderGateway.advance(order));
+    final index = _orders.indexWhere((row) => row.id == updated.id);
+    if (index >= 0) {
+      _orders = List.of(_orders)..[index] = updated;
+    }
+    notifyListeners();
+    return updated;
+  }
+
+  Future<void> setRiderOnline(bool isOnline) async {
+    await _bounded(_riderGateway.setOnline(isOnline));
+    final rider = _myRider;
+    if (rider == null) return;
+    _myRider = rider.copyWith(isOnline: isOnline && rider.isApproved);
+    notifyListeners();
+  }
+
   /// Customer sign-up. Name and phone are also kept on this device, so the
   /// profile and checkout arrive already filled in.
   Future<AuthAccount> signUpAccount({
@@ -319,6 +394,8 @@ class AppState extends ChangeNotifier {
     await SessionStore.save(mode: SessionStore.account, email: account.email);
     // Promote the session to admin state when `admin_users` says so.
     await refreshAdminSession();
+    // A returning rider lands on their application or workspace directly.
+    await loadRiderProfile();
   }
 
   /// Clears the Supabase session, the admin identity and the remembered door.
@@ -331,6 +408,8 @@ class AppState extends ChangeNotifier {
     _accountEmail = null;
     _sessionMode = null;
     _adminIdentity = null;
+    _myRider = null;
+    _riderLoaded = false;
     notifyListeners();
     await SessionStore.clear();
   }

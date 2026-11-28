@@ -45,6 +45,8 @@ class GazStrings {
         'Décrivez votre portail ou un repère…',
       );
   String get serviceCities => 'Buea · Limbe';
+  String get cityBuea => 'Buea';
+  String get cityLimbe => 'Limbe';
 
   // Connectivity -----------------------------------------------------------
   String get offlineBanner => _s(
@@ -504,6 +506,126 @@ class GazStrings {
   String get dispatchNoGps => _s('No live GPS', 'Pas de GPS en direct');
   String get dispatchAssignToMe =>
       _s('Assign to me', 'M’attribuer');
+
+  // Rider registration & workspace -----------------------------------------
+  String get riderApplyTitle =>
+      _s('Become a Dispatch Rider', 'Devenir livreur');
+  String get riderApplyBody => _s(
+        'Deliver gas around Buea and Limbe. Our team reviews every application before it goes live.',
+        'Livrez du gaz à Buea et Limbe. Notre équipe vérifie chaque candidature avant sa mise en service.',
+      );
+  String get riderGuestPrompt => _s(
+        'Create an account or sign in to apply — rider applications are tied to your GazDirect login.',
+        'Créez un compte ou connectez-vous pour postuler : les candidatures sont liées à votre compte GazDirect.',
+      );
+  String get riderSignInAction =>
+      _s('Sign in to apply', 'Se connecter pour postuler');
+  String get riderApplyAction => _s('Apply to ride', 'Postuler');
+  String get riderStatusPending =>
+      _s('Pending admin review', 'En attente de validation');
+  String get riderStatusPendingBody => _s(
+        'We have your application. Dispatch can reach you once an admin approves it.',
+        'Nous avons reçu votre candidature. La répartition pourra vous joindre dès l’approbation.',
+      );
+  String get riderStatusApproved => _s('Approved', 'Approuvé');
+  String get riderStatusApprovedBody => _s(
+        'You are on the GazDirect roster. Open your workspace to take deliveries.',
+        'Vous faites partie de l’équipe GazDirect. Ouvrez votre espace pour prendre des livraisons.',
+      );
+  String get riderStatusPhoneOnlyBody => _s(
+        'You are on the roster. Dispatch will call you with each delivery — no app updates needed.',
+        'Vous faites partie de l’équipe. La répartition vous appellera pour chaque livraison — aucune mise à jour dans l’app.',
+      );
+  String get riderStatusRejected => _s('Application rejected', 'Candidature refusée');
+  String get riderStatusRejectedBody => _s(
+        'Our team could not approve this application. Visit the GazDirect office for details.',
+        'Notre équipe n’a pas pu approuver cette candidature. Passez au bureau GazDirect pour en savoir plus.',
+      );
+  String get riderStatusSuspended =>
+      _s('Rider account suspended', 'Compte livreur suspendu');
+  String get riderStatusSuspendedBody => _s(
+        'Your rider access is paused. Contact the GazDirect team to restore it.',
+        'Votre accès livreur est suspendu. Contactez l’équipe GazDirect pour le rétablir.',
+      );
+  String get riderOpenWorkspace =>
+      _s('Open Rider Workspace', 'Ouvrir l’espace livreur');
+  String get riderApplicationTitle =>
+      _s('Rider application', 'Candidature livreur');
+  String get riderApplicationIntro => _s(
+        'Tell us how you ride and how dispatch can reach you. An admin checks these details before your first delivery.',
+        'Indiquez votre véhicule et comment la répartition peut vous joindre. Un admin vérifie ces détails avant votre première livraison.',
+      );
+  String get riderFullName => _s('Full name', 'Nom complet');
+  String get riderPhone => _s('Phone number', 'Numéro de téléphone');
+  String get riderCity => _s('City', 'Ville');
+  String get riderVehicle => _s('Vehicle', 'Véhicule');
+  String get riderMotorbike => _s('Motorbike', 'Moto');
+  String get riderTricycle => _s('Cargo tricycle', 'Tricycle cargo');
+  String get riderPlate => _s('Plate number', 'Plaque');
+  String get riderPlateHint => 'SW 451 BH';
+  String get riderIdNumber =>
+      _s('National ID / licence number', 'Numéro de CNI / permis');
+  String get riderDeviceMode => _s('How will dispatch reach you?', 'Comment la répartition vous joint-elle ?');
+  String get riderUsesAppLabel =>
+      _s('Smartphone app', 'Application smartphone');
+  String get riderUsesAppHint => _s(
+        'You see jobs and update them in the app; customers follow you live.',
+        'Vous voyez les courses et les mettez à jour dans l’app ; les clients vous suivent en direct.',
+      );
+  String get riderPhoneOnlyLabel =>
+      _s('Phone-call only', 'Par appel seulement');
+  String get riderPhoneOnlyHint => _s(
+        'Dispatch calls you with each drop-off. No app updates, no live map.',
+        'La répartition vous appelle pour chaque livraison. Pas de mise à jour dans l’app, pas de carte.',
+      );
+  String get riderSubmitApplication =>
+      _s('Submit application', 'Envoyer la candidature');
+  String get riderApplicationSent => _s(
+        'Application sent — pending admin review',
+        'Candidature envoyée — en attente de validation',
+      );
+  String get riderApplicationExists => _s(
+        'You already have a rider application.',
+        'Vous avez déjà une candidature livreur.',
+      );
+  String get riderApplicationInvalid => _s(
+        'Fill every field with a valid phone number (9 digits).',
+        'Remplissez tous les champs avec un numéro valide (9 chiffres).',
+      );
+  String get riderApplicationFailed => _s(
+        'Could not send the application — try again',
+        'Envoi impossible — réessayez',
+      );
+  String get riderSignInRequired => _s(
+        'Sign in to apply as a rider.',
+        'Connectez-vous pour postuler comme livreur.',
+      );
+
+  // Rider workspace
+  String get riderWorkspaceTitle => _s('Rider Workspace', 'Espace livreur');
+  String get riderWorkspaceOnline => _s('On shift', 'En service');
+  String get riderWorkspaceOffline => _s('Off shift', 'Hors service');
+  String get riderActiveJobs => _s('Active jobs', 'Courses actives');
+  String get riderNoJobs => _s(
+        'No job assigned yet. Dispatch will send your next delivery here.',
+        'Aucune course attribuée. La répartition enverra votre prochaine livraison ici.',
+      );
+  String get riderTodayCash =>
+      _s('Cash collected today', 'Espèces encaissées aujourd’hui');
+  String get riderTodayDeliveries =>
+      _s('Deliveries today', 'Livraisons aujourd’hui');
+  String get riderCustomerLabel => _s('Customer', 'Client');
+  String get riderCollectCash =>
+      _s('Cash to collect', 'Espèces à encaisser');
+  String get riderRefresh => _s('Refresh', 'Actualiser');
+  String get riderJobsFailed => _s(
+        'Could not load your jobs — check your connection',
+        'Chargement des courses impossible — vérifiez votre connexion',
+      );
+  String get riderNotApprovedBody => _s(
+        'Your rider access is not active yet.',
+        'Votre accès livreur n’est pas encore actif.',
+      );
 
   // Smart gas tracking ----------------------------------------------------
   String get smartGasTitle => _s('Smart gas', 'Gaz intelligent');

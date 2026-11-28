@@ -1,3 +1,30 @@
+/// Where a rider stands with the admin team.
+///
+/// A self-registered rider starts `pending` and only an admin moves the row to
+/// `approved`, `rejected` or `suspended`. Rows that predate registration (and
+/// the rider card returned for a customer's own delivery) carry no verdict, so
+/// they read as approved.
+enum RiderApproval {
+  pending('pending'),
+  approved('approved'),
+  rejected('rejected'),
+  suspended('suspended');
+
+  const RiderApproval(this.id);
+
+  /// Value stored in `riders.approval_status`.
+  final String id;
+
+  bool get isApproved => this == RiderApproval.approved;
+
+  static RiderApproval fromId(String? id) => switch (id) {
+        'pending' => pending,
+        'rejected' => rejected,
+        'suspended' => suspended,
+        _ => approved,
+      };
+}
+
 /// Row shape for the `riders` table.
 class Rider {
   const Rider({
@@ -5,8 +32,12 @@ class Rider {
     required this.name,
     required this.bikePlate,
     required this.phone,
+    this.userId,
     this.city = 'Buea',
+    this.vehicleType = 'motorbike',
+    this.idNumber,
     this.usesApp = true,
+    this.approvalStatus = RiderApproval.approved,
     this.rating = 4.9,
     this.latitude = 4.152,
     this.longitude = 9.296,
@@ -15,15 +46,29 @@ class Rider {
 
   final String id;
   final String name;
+
+  /// `riders.bike_plate` — the plate printed on the bike or tricycle.
   final String bikePlate;
   final String phone;
+
+  /// The account that applied to ride; null for a phone-only rider an admin
+  /// created without an app login.
+  final String? userId;
 
   /// `riders.city` — a rider serves either Buea or Limbe.
   final String city;
 
+  /// `riders.vehicle_type`: `motorbike` or `tricycle`.
+  final String vehicleType;
+
+  /// `riders.id_number` (national ID or licence). Admin eyes only.
+  final String? idNumber;
+
   /// `riders.uses_app`: true for a smartphone rider who updates deliveries in
   /// the app, false for a rider dispatched by phone with no live GPS.
   final bool usesApp;
+
+  final RiderApproval approvalStatus;
 
   final double rating;
 
@@ -31,6 +76,15 @@ class Rider {
   final double latitude;
   final double longitude;
   final bool isOnline;
+
+  /// The plate shown to the customer; `plate_number` falls back to the plate on
+  /// rows stored before it existed.
+  String get plateNumber =>
+      (bikePlate.trim().isEmpty ? '—' : bikePlate.trim()).toUpperCase();
+
+  bool get isTricycle => vehicleType == 'tricycle';
+
+  bool get isApproved => approvalStatus.isApproved;
 
   /// True when this rider covers [city] (Buea / Limbe). An order saved without
   /// a city keeps every rider eligible instead of blocking dispatch.
@@ -53,14 +107,21 @@ class Rider {
     bool? isOnline,
     String? city,
     bool? usesApp,
+    RiderApproval? approvalStatus,
+    String? vehicleType,
+    String? idNumber,
   }) =>
       Rider(
         id: id,
         name: name,
         bikePlate: bikePlate,
         phone: phone,
+        userId: userId,
         city: city ?? this.city,
+        vehicleType: vehicleType ?? this.vehicleType,
+        idNumber: idNumber ?? this.idNumber,
         usesApp: usesApp ?? this.usesApp,
+        approvalStatus: approvalStatus ?? this.approvalStatus,
         rating: rating,
         latitude: latitude ?? this.latitude,
         longitude: longitude ?? this.longitude,
@@ -70,10 +131,16 @@ class Rider {
   factory Rider.fromJson(Map<String, dynamic> json) => Rider(
         id: json['id'] as String,
         name: (json['full_name'] ?? json['name']) as String? ?? 'Rider',
-        bikePlate: json['bike_plate'] as String? ?? '—',
+        bikePlate: (json['plate_number'] as String?) ??
+            (json['bike_plate'] as String?) ??
+            '—',
         phone: json['phone'] as String? ?? '',
+        userId: json['user_id'] as String?,
         city: json['city'] as String? ?? 'Buea',
+        vehicleType: json['vehicle_type'] as String? ?? 'motorbike',
+        idNumber: json['id_number'] as String?,
         usesApp: json['uses_app'] as bool? ?? true,
+        approvalStatus: RiderApproval.fromId(json['approval_status'] as String?),
         rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
         latitude: (json['current_lat'] as num?)?.toDouble() ??
             (json['latitude'] as num?)?.toDouble() ??
@@ -89,8 +156,12 @@ class Rider {
         'name': name,
         'bike_plate': bikePlate,
         'phone': phone,
+        'user_id': userId,
         'city': city,
+        'vehicle_type': vehicleType,
+        'id_number': idNumber,
         'uses_app': usesApp,
+        'approval_status': approvalStatus.id,
         'rating': rating,
         'current_lat': latitude,
         'current_lng': longitude,

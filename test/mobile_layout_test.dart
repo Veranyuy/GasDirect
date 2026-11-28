@@ -9,6 +9,7 @@ import 'package:gazdirect/models/payment_status.dart';
 import 'package:gazdirect/models/rider.dart';
 import 'package:gazdirect/screens/admin/admin_catalogue_tab.dart';
 import 'package:gazdirect/screens/admin/admin_orders_tab.dart';
+import 'package:gazdirect/screens/admin/admin_riders_tab.dart';
 import 'package:gazdirect/screens/admin/admin_sales_tab.dart';
 import 'package:gazdirect/screens/admin/admin_team_tab.dart';
 import 'package:gazdirect/screens/admin/admin_zones_tab.dart';
@@ -23,6 +24,7 @@ import 'package:gazdirect/screens/onboarding_screen.dart';
 import 'package:gazdirect/screens/orders_screen.dart';
 import 'package:gazdirect/screens/payment_screen.dart';
 import 'package:gazdirect/screens/profile_screen.dart';
+import 'package:gazdirect/screens/rider_application_screen.dart';
 import 'package:gazdirect/screens/shop_screen.dart';
 import 'package:gazdirect/screens/tracking_screen.dart';
 import 'package:gazdirect/screens/usage_survey_screen.dart';
@@ -133,6 +135,12 @@ void main() {
     await _probe(tester, 'MainShell', state, const MainShell());
     await _probe(tester, 'Auth', state, const AuthScreen());
     await _probe(tester, 'Onboarding', state, const OnboardingScreen());
+    await _probe(
+      tester,
+      'Rider application',
+      state,
+      const RiderApplicationScreen(),
+    );
     await _probe(tester, 'Survey', state, const UsageSurveyScreen());
     await _probe(tester, 'AdminSignIn', state, const AdminSignInScreen());
     await _probe(
@@ -178,6 +186,7 @@ void main() {
     await adminState.adminSignIn(kSuperAdminEmail, 'admin1234');
     for (final (name, tab) in <(String, Widget)>[
       ('AdminOrders', const AdminOrdersTab()),
+      ('AdminRiders', const AdminRidersTab()),
       ('AdminCatalogue', const AdminCatalogueTab()),
       ('AdminZones', const AdminZonesTab()),
       ('AdminSales', const AdminSalesTab()),

@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/payment_phone.dart';
 import '../widgets/profile_photo_sheet.dart';
+import '../widgets/rider_status_card.dart';
 import 'admin_sign_in_screen.dart';
 import 'auth_screen.dart';
 import 'usage_survey_screen.dart';
@@ -30,6 +31,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// Session-only. The photo is sent to the cutout function and kept in memory,
   /// never written to Supabase storage, and clears when the app restarts.
   Uint8List? _photo;
+
+  bool _riderChecked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_riderChecked) return;
+    _riderChecked = true;
+    // Reads the rider application once the tree is built, so the card shows the
+    // stored verdict instead of flashing the form.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) GazScope.of(context).loadRiderProfile();
+    });
+  }
 
   Future<void> _edit(BuildContext context) async {
     final saved = await showDialog<bool>(
@@ -318,6 +333,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
+          // Rider programme: sign-in prompt for guests, the application for
+          // signed-in customers, then the stored verdict and the workspace.
+          const SizedBox(height: 14),
+          const RiderStatusCard(),
           // Admin-only. A customer never has an identity, so this subtree -
           // and the word "Admin" - is absent from their profile entirely.
           if (state.isAdmin) ...[

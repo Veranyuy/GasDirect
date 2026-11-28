@@ -66,13 +66,14 @@ class AdminStrings {
   // Tabs --------------------------------------------------------------------
   String get tabOrders => _s('Orders', 'Commandes');
   String get tabStock => _s('Stock', 'Stock');
+  String get tabRiders => _s('Riders', 'Livreurs');
   String get tabZones => _s('Zones', 'Zones');
   String get tabSales => _s('Sales', 'Ventes');
   String get tabTeam => _s('Team', 'Équipe');
 
   String get ordersTitle => _s('Orders control', 'Contrôle des commandes');
   String get stockTitle => _s('Cylinders & shop', 'Bouteilles & boutique');
-  String get zonesTitle => _s('Zones & riders', 'Zones & livreurs');
+  String get zonesTitle => _s('Zones & fees', 'Zones & frais');
   String get salesTitle => _s('Today’s sales', 'Ventes du jour');
   String get teamTitle => _s('Team & access', 'Équipe & accès');
 
@@ -173,10 +174,42 @@ class AdminStrings {
         _ => _s('Other items', 'Autres articles'),
       };
 
-  // Zones & riders ----------------------------------------------------------
+  // Zones & fees ------------------------------------------------------------
   String get deliveryFee => _s('Delivery fee (FCFA)', 'Frais de livraison (FCFA)');
   String get zonesSection => _s('Buea & Limbe zones', 'Zones Buea & Limbe');
-  String get ridersSection => _s('Riders', 'Livreurs');
+
+  // Riders & approvals ------------------------------------------------------
+  String get ridersTitle => _s('Riders & approvals', 'Livreurs & validations');
+  String get pendingApplications =>
+      _s('Pending applications', 'Candidatures en attente');
+  String get noPendingApplications =>
+      _s('No pending applications', 'Aucune candidature en attente');
+  String get riderRoster => _s('Rider roster', 'Liste des livreurs');
+  String get riderPendingShort => _s('Pending', 'En attente');
+  String get riderApprovedShort => _s('Approved', 'Approuvé');
+  String get riderRejectedShort => _s('Rejected', 'Refusé');
+  String get riderSuspendedShort => _s('Suspended', 'Suspendu');
+  String get approve => _s('Approve', 'Approuver');
+  String get reject => _s('Reject', 'Refuser');
+  String get suspend => _s('Suspend', 'Suspendre');
+  String get reinstate => _s('Approve / reinstate', 'Approuver / rétablir');
+  String get riderVehicle => _s('Vehicle', 'Véhicule');
+  String get riderMotorbike => _s('Motorbike', 'Moto');
+  String get riderTricycle => _s('Cargo tricycle', 'Tricycle cargo');
+  String get riderIdNumber =>
+      _s('ID / licence', 'CNI / permis');
+  String get addPhoneRider =>
+      _s('Add phone-call rider', 'Ajouter un livreur par appel');
+  String get addPhoneRiderBody => _s(
+        'For a rider without a smartphone: they are called with each drop-off and their delivery shows no live GPS.',
+        'Pour un livreur sans smartphone : il est appelé pour chaque livraison et sa course n’affiche pas de GPS en direct.',
+      );
+  String get riderApprovedToast =>
+      _s('Rider approved', 'Livreur approuvé');
+  String get riderRejectedToast =>
+      _s('Application rejected', 'Candidature refusée');
+  String get riderSuspendedToast =>
+      _s('Rider suspended', 'Livreur suspendu');
   String get online => _s('Online', 'En ligne');
   String get offlineRider => _s('Offline', 'Hors ligne');
   String get addRider => _s('Add rider', 'Ajouter un livreur');

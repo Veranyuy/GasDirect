@@ -121,17 +121,27 @@ abstract class AdminGateway {
   });
 
   /// Adds a rider when [id] is null, otherwise edits the existing one.
+  ///
+  /// A rider added here without an account is a phone-call-only rider created
+  /// approved, because the admin is vouching for them in person.
   Future<Rider> saveRider({
     String? id,
     required String name,
     required String phone,
     required String plate,
     String city = 'Buea',
+    String vehicleType = 'motorbike',
+    String? idNumber,
     bool isOnline = false,
     bool usesApp = true,
+    RiderApproval? approvalStatus,
     double latitude = 4.152,
     double longitude = 9.296,
   });
+
+  /// Approve, reject or suspend an application. Only an active admin may do
+  /// it; the database policy refuses everyone else.
+  Future<Rider> setRiderApproval(String id, RiderApproval approval);
 
   // Super admin only. Delegated admins are refused by RLS in production and by
   // the mock in tests, so the UI lock is never the only protection.
@@ -476,30 +486,79 @@ class SupabaseAdminGateway implements AdminGateway {
     required String phone,
     required String plate,
     String city = 'Buea',
+    String vehicleType = 'motorbike',
+    String? idNumber,
     bool isOnline = false,
     bool usesApp = true,
+    RiderApproval? approvalStatus,
     double latitude = 4.152,
     double longitude = 9.296,
   }) async {
-    final payload = {
+    final payload = <String, dynamic>{
       'full_name': name.trim(),
       'phone': phone.trim(),
       'bike_plate': plate.trim().toUpperCase(),
+      'plate_number': plate.trim().toUpperCase(),
       'city': city,
+      'vehicle_type': vehicleType,
+      'id_number': ?idNumber?.trim(),
       'is_online': isOnline,
       'uses_app': usesApp,
+      // A new rider added from the panel is vouched for by the admin; the
+      // only rows that start pending are the ones riders apply for.
+      'approval_status': approvalStatus?.id ?? (id == null ? 'approved' : null),
       'current_lat': latitude,
       'current_lng': longitude,
     };
     try {
-      final row = id == null
-          ? await _client.from('riders').insert(payload).select().single()
-          : await _client
-              .from('riders')
-              .update(payload)
-              .eq('id', id)
-              .select()
-              .single();
+      return await _saveRiderRow(id, payload);
+    } on PostgrestException catch (error) {
+      // A project that has not run the rider-registration migration yet has no
+      // approval, plate or vehicle columns. Keep the original roster editor
+      // working in that window.
+      if (error.code != '42703') _fail(error);
+      final legacy = Map<String, dynamic>.from(payload)
+        ..remove('plate_number')
+        ..remove('vehicle_type')
+        ..remove('id_number')
+        ..remove('approval_status');
+      try {
+        return await _saveRiderRow(id, legacy);
+      } catch (error) {
+        _fail(error);
+      }
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  Future<Rider> _saveRiderRow(
+    String? id,
+    Map<String, dynamic> payload,
+  ) async {
+    final row = id == null
+        ? await _client.from('riders').insert(payload).select().single()
+        : await _client
+            .from('riders')
+            .update(payload)
+            .eq('id', id)
+            .select()
+            .single();
+    return riderFromRow(row);
+  }
+
+  @override
+  Future<Rider> setRiderApproval(String id, RiderApproval approval) async {
+    final payload = <String, dynamic>{'approval_status': approval.id};
+    // A rider who is no longer approved must not stay on shift.
+    if (!approval.isApproved) payload['is_online'] = false;
+    try {
+      final row = await _client
+          .from('riders')
+          .update(payload)
+          .eq('id', id)
+          .select()
+          .single();
       return riderFromRow(row);
     } catch (error) {
       _fail(error);
@@ -703,11 +762,18 @@ class UnavailableAdminGateway implements AdminGateway {
     required String phone,
     required String plate,
     String city = 'Buea',
+    String vehicleType = 'motorbike',
+    String? idNumber,
     bool isOnline = false,
     bool usesApp = true,
+    RiderApproval? approvalStatus,
     double latitude = 4.152,
     double longitude = 9.296,
   }) async =>
+      _unavailable();
+
+  @override
+  Future<Rider> setRiderApproval(String id, RiderApproval approval) async =>
       _unavailable();
 
   @override
@@ -1084,19 +1150,40 @@ class MockAdminGateway implements AdminGateway {
     required String phone,
     required String plate,
     String city = 'Buea',
+    String vehicleType = 'motorbike',
+    String? idNumber,
     bool isOnline = false,
     bool usesApp = true,
+    RiderApproval? approvalStatus,
     double latitude = 4.152,
     double longitude = 9.296,
   }) async {
     _requireAdmin();
+    Rider? existing;
+    if (id != null) {
+      for (final row in _riders) {
+        if (row.id == id) {
+          existing = row;
+          break;
+        }
+      }
+      if (existing == null) {
+        throw const AdminActionException('unavailable');
+      }
+    }
     final rider = Rider(
       id: id ?? 'rider-${_riderSeq++}',
       name: name.trim(),
       bikePlate: plate.trim().toUpperCase(),
       phone: phone.trim(),
+      userId: existing?.userId,
       city: city,
+      vehicleType: vehicleType,
+      idNumber: idNumber?.trim(),
       usesApp: usesApp,
+      approvalStatus: approvalStatus ??
+          existing?.approvalStatus ??
+          RiderApproval.approved,
       latitude: latitude,
       longitude: longitude,
       isOnline: isOnline,
@@ -1108,6 +1195,19 @@ class MockAdminGateway implements AdminGateway {
       _riders.add(rider);
     }
     return rider;
+  }
+
+  @override
+  Future<Rider> setRiderApproval(String id, RiderApproval approval) async {
+    _requireAdmin();
+    final index = _riders.indexWhere((row) => row.id == id);
+    if (index < 0) throw const AdminActionException('unavailable');
+    final updated = _riders[index].copyWith(
+      approvalStatus: approval,
+      isOnline: approval.isApproved ? null : false,
+    );
+    _riders[index] = updated;
+    return updated;
   }
 
   @override

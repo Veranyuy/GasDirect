@@ -34,6 +34,7 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261127072817 | cash contact numbers must be a usable 9-digit Cameroon mobile (+237 / 00237 accepted), mirroring the client's `PaymentPhone.isCameroonNumber` |
 | 20261127224300 | rider mode: `riders.uses_app` + Buea/Limbe city check, `orders.is_tracked` mirrored from the assigned rider, `guest_order_rider` releases the rider phone only for a phone-call delivery, and `guest_confirm_delivery` lets the customer close an on-the-way order |
 | 20261128032000 | `orders_settle_cash` marks a cash-on-delivery order `payment_status = 'paid'` when it is delivered, so the rider's "Complete Delivery & Cash Collected" step also closes the payment |
+| 20261128150000 | rider registration: `riders.user_id` (one account, one application), `approval_status` (admin-only verdict), `vehicle_type`, `plate_number`, `id_number`; self-service RLS for the applicant, rider-scoped reads/writes on their own deliveries, and `rider_jobs` / `rider_day_summary` for the workspace |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
 `bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the

@@ -53,6 +53,40 @@ Order orderFromRow(Map<String, dynamic> row) {
 
 Rider riderFromRow(Map<String, dynamic> row) => Rider.fromJson(row);
 
+/// Row returned by `rider_jobs()`: the order columns plus the cylinder and the
+/// customer name the approved rider needs for the drop-off card.
+Order orderFromRiderJob(Map<String, dynamic> row) {
+  final brand = (row['brand'] as String? ?? '').trim();
+  final quantity = (row['quantity'] as num?)?.toInt() ?? 1;
+  final neighborhood = (row['neighborhood'] as String? ?? '').trim();
+
+  return Order(
+    id: row['id'] as String,
+    productId: row['product_id'] as String? ?? '',
+    brand: brand.isEmpty ? 'Gas' : brand,
+    sizeKg: (row['weight_kg'] as num?)?.toDouble() ?? 12.5,
+    quantity: quantity,
+    unitPriceFcfa: (row['unit_price_fcfa'] as num?)?.toInt() ?? 0,
+    deliveryFeeFcfa: (row['delivery_fee_fcfa'] as num?)?.toInt() ?? 0,
+    zoneName: neighborhood.isEmpty ? 'Molyko Zone' : '$neighborhood Zone',
+    landmark: row['landmark_note'] as String? ?? '',
+    latitude: (row['delivery_lat'] as num?)?.toDouble() ?? 4.148,
+    longitude: (row['delivery_lng'] as num?)?.toDouble() ?? 9.293,
+    paymentMethod: PaymentMethod.fromId(row['payment_method'] as String?),
+    status: OrderStatus.fromId(row['order_status'] as String?),
+    paymentStatus: PaymentStatus.fromId(row['payment_status'] as String?),
+    customerPhone: row['customer_phone'] as String? ?? '',
+    customerName: row['customer_name'] as String? ?? '',
+    city: row['city'] as String? ?? '',
+    rawStatus: row['order_status'] as String? ?? '',
+    isTracked: row['is_tracked'] as bool? ?? true,
+    riderId: row['rider_id'] as String?,
+    createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
+        DateTime.now(),
+    accessories: accessoryLinesFromJson(row['accessory_items']),
+  );
+}
+
 /// Safe rider row returned by `guest_order_rider`.
 ///
 /// The RPC uses `rider_name`; renaming it to `full_name` lets [Rider.fromJson]

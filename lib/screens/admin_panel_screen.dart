@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import 'admin/admin_catalogue_tab.dart';
 import 'admin/admin_orders_tab.dart';
+import 'admin/admin_riders_tab.dart';
 import 'admin/admin_sales_tab.dart';
 import 'admin/admin_team_tab.dart';
 import 'admin/admin_zones_tab.dart';
@@ -52,6 +53,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
     const sections = [
       AdminOrdersTab(),
+      AdminRidersTab(),
       AdminCatalogueTab(),
       AdminZonesTab(),
       AdminSalesTab(),
@@ -63,6 +65,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         icon: Icons.receipt_long_outlined,
         selected: Icons.receipt_long_rounded,
         label: s.tabOrders
+      ),
+      (
+        icon: Icons.two_wheeler_outlined,
+        selected: Icons.two_wheeler_rounded,
+        label: s.tabRiders
       ),
       (
         icon: Icons.propane_tank_outlined,
