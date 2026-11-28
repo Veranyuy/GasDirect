@@ -35,6 +35,9 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261127224300 | rider mode: `riders.uses_app` + Buea/Limbe city check, `orders.is_tracked` mirrored from the assigned rider, `guest_order_rider` releases the rider phone only for a phone-call delivery, and `guest_confirm_delivery` lets the customer close an on-the-way order |
 | 20261128032000 | `orders_settle_cash` marks a cash-on-delivery order `payment_status = 'paid'` when it is delivered, so the rider's "Complete Delivery & Cash Collected" step also closes the payment |
 | 20261128150000 | rider registration: `riders.user_id` (one account, one application), `approval_status` (admin-only verdict), `vehicle_type`, `plate_number`, `id_number`; self-service RLS for the applicant, rider-scoped reads/writes on their own deliveries, and `rider_jobs` / `rider_day_summary` for the workspace |
+| 20261128200000 | multi-distributor marketplace: `distributors` with approval workflow, `distributor_id` (and `city`) on the catalogue, zones, riders and orders, tenant RLS, and `distributor_earnings()` / `platform_analytics()` |
+| 20261128213000 | delivery-zone uniqueness moves to `(distributor_id, neighborhood)`, so two depots in one city can each price the same neighbourhood |
+| 20261128214500 | `orders_guard_rider_writes` exempts the depot that owns an order, so the Distributor Portal can assign its own riders (the guard had silently reverted them) |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
 `bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the
