@@ -122,37 +122,37 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
             const SizedBox(height: 20),
             Text(s.splitTitle, style: AppText.cardTitle),
             const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final columns = constraints.maxWidth >= 520 ? 2 : 1;
-                final width =
-                    (constraints.maxWidth - 12 * (columns - 1)) / columns;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    SizedBox(
-                      width: width,
-                      child: _CityCard(
-                        city: s.buea,
-                        orders: sales.bueaOrders,
-                        revenueFcfa: sales.bueaRevenueFcfa,
-                        ordersLabel: s.ordersWord,
-                      ),
-                    ),
-                    SizedBox(
-                      width: width,
-                      child: _CityCard(
-                        city: s.limbe,
-                        orders: sales.limbeOrders,
-                        revenueFcfa: sales.limbeRevenueFcfa,
-                        ordersLabel: s.ordersWord,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
+            if (sales.cities.isEmpty)
+              AdminEmptyView(
+                message: s.noOrders,
+                icon: Icons.place_outlined,
+              )
+            else
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 520 ? 2 : 1;
+                  final width =
+                      (constraints.maxWidth - 12 * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      // One card per city with sales today, so every depot's
+                      // town shows up without a hardcoded column list.
+                      for (final city in sales.cities)
+                        SizedBox(
+                          width: width,
+                          child: _CityCard(
+                            city: city.city,
+                            orders: city.orders,
+                            revenueFcfa: city.revenueFcfa,
+                            ordersLabel: s.ordersWord,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
           ],
         ],
       ),

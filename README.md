@@ -1,6 +1,6 @@
 # GazDirect
 
-Gas cylinder refill and household extras delivery for Buea and Limbe, Cameroon.
+Gas cylinder refill and household extras delivery across Cameroon.
 Flutter app backed by Supabase (project `yqbamwkshtofusdnsowy`, eu-central-1).
 
 ## Run

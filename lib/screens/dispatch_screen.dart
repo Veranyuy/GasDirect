@@ -339,8 +339,8 @@ class _DispatchScreenState extends State<DispatchScreen> {
     }
   }
 
-  /// Only riders based in the order's city are offered, so a Limbe delivery
-  /// never reaches a Buea rider. One eligible rider assigns directly; several
+  /// Only riders based in the order's city are offered, so a delivery never
+  /// reaches a rider in another town. One eligible rider assigns directly; several
   /// open a picker so dispatch is not limited to the first row in the table.
   Future<Rider?> _chooseRider(AppState state, Order order) async {
     final eligible = ridersForCity(_riders, order.city);

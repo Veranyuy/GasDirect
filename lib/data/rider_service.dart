@@ -57,7 +57,7 @@ class RiderApplication {
   final String fullName;
   final String phone;
 
-  /// `Buea` or `Limbe`.
+  /// The town the rider delivers in.
   final String city;
 
   /// `motorbike` or `tricycle`.

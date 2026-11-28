@@ -59,7 +59,7 @@ class Rider {
   /// created without an app login.
   final String? userId;
 
-  /// `riders.city` — a rider serves either Buea or Limbe.
+  /// `riders.city` — the town this rider delivers in.
   final String city;
 
   /// `riders.vehicle_type`: `motorbike` or `tricycle`.
@@ -90,8 +90,8 @@ class Rider {
 
   bool get isApproved => approvalStatus.isApproved;
 
-  /// True when this rider covers [city] (Buea / Limbe). An order saved without
-  /// a city keeps every rider eligible instead of blocking dispatch.
+  /// True when this rider covers [city]. An order saved without a city keeps
+  /// every rider eligible instead of blocking dispatch.
   bool serves(String city) {
     final target = city.trim().toLowerCase();
     return target.isEmpty || this.city.trim().toLowerCase() == target;

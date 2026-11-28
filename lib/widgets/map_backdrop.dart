@@ -9,11 +9,20 @@ class MapBackdrop extends StatelessWidget {
     this.showRoute = false,
     this.showLabels = true,
     this.routeColor = AppColors.ink,
+    this.cityLabel = 'Buea',
+    this.neighbourhoodLabels = const ['Bong’s Hostel', 'Molyko', 'Mile 17 Rd'],
   });
 
   final bool showRoute;
   final bool showLabels;
   final Color routeColor;
+
+  /// The city named on the map, so the pin screen can name the town the
+  /// customer is ordering in.
+  final String cityLabel;
+
+  /// Decorative neighbourhood captions around the city name.
+  final List<String> neighbourhoodLabels;
 
   @override
   Widget build(BuildContext context) {
@@ -22,6 +31,8 @@ class MapBackdrop extends StatelessWidget {
         showRoute: showRoute,
         showLabels: showLabels,
         routeColor: routeColor,
+        cityLabel: cityLabel,
+        neighbourhoodLabels: neighbourhoodLabels,
       ),
       size: Size.infinite,
     );
@@ -33,11 +44,15 @@ class _MapPainter extends CustomPainter {
     required this.showRoute,
     required this.showLabels,
     required this.routeColor,
+    required this.cityLabel,
+    required this.neighbourhoodLabels,
   });
 
   final bool showRoute;
   final bool showLabels;
   final Color routeColor;
+  final String cityLabel;
+  final List<String> neighbourhoodLabels;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -158,10 +173,23 @@ class _MapPainter extends CustomPainter {
     }
 
     if (showLabels) {
-      _label(canvas, 'Bong’s Hostel', Offset(w * 0.12, h * 0.16), w * 0.028);
-      _label(canvas, 'Molyko', Offset(w * 0.62, h * 0.24), w * 0.03);
-      _label(canvas, 'Buea', Offset(w * 0.44, h * 0.53), w * 0.042, bold: true);
-      _label(canvas, 'Mile 17 Rd', Offset(w * 0.7, h * 0.74), w * 0.028);
+      const spots = [
+        Offset(0.12, 0.16),
+        Offset(0.62, 0.24),
+        Offset(0.7, 0.74),
+      ];
+      for (var i = 0; i < neighbourhoodLabels.length && i < spots.length; i++) {
+        _label(
+          canvas,
+          neighbourhoodLabels[i],
+          Offset(w * spots[i].dx, h * spots[i].dy),
+          w * 0.028,
+        );
+      }
+      if (cityLabel.trim().isNotEmpty) {
+        _label(canvas, cityLabel, Offset(w * 0.44, h * 0.53), w * 0.042,
+            bold: true);
+      }
     }
   }
 
@@ -197,7 +225,9 @@ class _MapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MapPainter oldDelegate) =>
-      oldDelegate.showRoute != showRoute ||
-      oldDelegate.showLabels != showLabels ||
-      oldDelegate.routeColor != routeColor;
+          oldDelegate.showRoute != showRoute ||
+        oldDelegate.showLabels != showLabels ||
+        oldDelegate.routeColor != routeColor ||
+        oldDelegate.cityLabel != cityLabel ||
+        oldDelegate.neighbourhoodLabels != neighbourhoodLabels;
 }

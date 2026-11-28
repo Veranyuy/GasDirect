@@ -115,6 +115,7 @@ void main() {
   testWidgets('present location in Limbe matches the Limbe zone', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
+    await state.setCity('Limbe');
     await _openPin(
       tester,
       state,
@@ -140,7 +141,8 @@ void main() {
       tester,
       state,
       _FakeLocationService(
-        () async => const LocationFix(latitude: 4.073, longitude: 9.380),
+        // Douala: outside the radius of every Buea zone.
+        () async => const LocationFix(latitude: 4.0511, longitude: 9.7679),
       ),
     );
 
@@ -156,14 +158,14 @@ void main() {
     );
     expect(_confirm(tester, 'Confirm Location').onPressed, isNull);
 
-    // The failed GPS fix must not block a manual Limbe pin.
+    // The failed GPS fix must not block a manual Buea pin.
     final map = tester.getRect(find.byType(MapBackdrop));
     await tester.tapAt(
       Offset(map.left + map.width * 0.32, map.top + map.height * 0.78),
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Limbe'), findsWidgets);
+    expect(find.textContaining('Buea'), findsWidgets);
     expect(
       find.text(
         'Your position is not in a priced delivery area — drop the pin on your '
@@ -208,7 +210,7 @@ void main() {
 
       // Manual selection keeps working after the failure.
       await _tapMap(tester, 0.32, 0.78);
-      expect(find.textContaining('Limbe'), findsWidgets);
+      expect(find.textContaining('Buea'), findsWidgets);
       expect(_confirm(tester, 'Confirm Location').onPressed, isNotNull);
     }
   });

@@ -124,7 +124,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab> {
   Future<void> _assignRider(Order order) async {
     final s = AdminStrings(GazScope.of(context).language);
     // A rider only serves the city they are based in, so the picker never
-    // offers a Buea rider a Limbe drop-off (or the other way round).
+    // offers a rider a drop-off in another town.
     final eligible = ridersForCity(_riders, order.city);
     if (eligible.isEmpty) {
       _snack(
@@ -282,8 +282,23 @@ class _AdminOrdersTabState extends State<AdminOrdersTab> {
     }
   }
 
+  /// Every city with an order in the queue, so the filter is not limited to
+  /// the launch cities.
+  List<(String, String)> get _cityFilters {
+    final seen = <String, String>{};
+    for (final order in _orders) {
+      final city = order.city.trim();
+      if (city.isEmpty) continue;
+      seen.putIfAbsent(city.toLowerCase(), () => city);
+    }
+    final cities = seen.values.toList()..sort();
+    return [for (final city in cities) (city.toLowerCase(), city)];
+  }
+
   List<Order> get _visible => _orders.where((order) {
-        if (_city != 'all' && order.city.toLowerCase() != _city) return false;
+        if (_city != 'all' && order.city.trim().toLowerCase() != _city) {
+          return false;
+        }
         return switch (_status) {
           'active' => order.status.isActive,
           'confirm' => order.needsConfirmation,
@@ -322,11 +337,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final entry in [
-                ('all', s.allCities),
-                ('buea', s.buea),
-                ('limbe', s.limbe),
-              ])
+              for (final entry in [('all', s.allCities), ..._cityFilters])
                 ChoiceChip(
                   label: Text(entry.$2),
                   selected: _city == entry.$1,

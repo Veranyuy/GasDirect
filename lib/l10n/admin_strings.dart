@@ -254,8 +254,6 @@ class AdminStrings {
   String get deliveredDeliveries =>
       _s('Confirmed deliveries', 'Livraisons confirmées');
   String get revenue => _s('Revenue', 'Recettes');
-  String get buea => 'Buea';
-  String get limbe => 'Limbe';
   String get splitTitle => _s('Orders by city', 'Commandes par ville');
   String get ordersWord => _s('orders', 'commandes');
 

@@ -1,2 +1,2 @@
 /* iOS system permission prompts, French. */
-"NSLocationWhenInUseUsageDescription" = "GazDirect utilise votre position uniquement pour placer votre repère de livraison à Buea ou Limbe.";
+"NSLocationWhenInUseUsageDescription" = "GazDirect utilise votre position uniquement pour placer votre repère de livraison dans votre ville.";

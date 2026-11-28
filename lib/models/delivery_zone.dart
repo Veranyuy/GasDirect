@@ -16,7 +16,7 @@ class DeliveryZone {
   final double latitude;
   final double longitude;
 
-  /// `delivery_zones.city`, one of the four service cities.
+  /// `delivery_zones.city`: the town whose depot charges this fee.
   final String city;
 
   /// `delivery_zones.distributor_id`: the depot that charges this fee.

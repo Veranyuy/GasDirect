@@ -4,7 +4,7 @@ import 'dart:math' as math;
 ///
 /// Calibrated so a 12.5 kg cylinder lasts roughly six weeks for light use,
 /// four weeks for daily cooking and three weeks for heavy use in a family of
-/// four — the range Buea and Limbe households report.
+/// four — the range Cameroonian households report.
 enum CookingFrequency {
   light('light', 0.07),
   regular('regular', 0.105),

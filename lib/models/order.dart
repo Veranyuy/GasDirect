@@ -121,7 +121,7 @@ class Order {
   /// Shop extras delivered with this order, priced by the server on insert.
   final List<AccessoryLine> accessories;
 
-  /// `orders.city` (Buea / Limbe), used by the admin queue and sales split.
+  /// `orders.city`, used by the admin queue and the city sales split.
   final String city;
 
   /// The stored `orders.order_status` string. [status] folds `confirming` and

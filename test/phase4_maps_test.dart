@@ -179,7 +179,8 @@ void main() {
     );
     expect(find.text('800 FCFA'), findsOneWidget);
 
-    await _tapMap(tester, 0.66, 0.26);
+    // The map is framed on the Buea zones; this point is closest to Molyko.
+    await _tapMap(tester, 0.81, 0.53);
     await tester.enterText(find.byType(TextField), 'Blue gate, Molyko');
     await tester.tap(find.text('Confirm Location'));
     await tester.pumpAndSettle();
@@ -220,11 +221,10 @@ void main() {
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState(language: AppLanguage.fr);
+    await state.setCity('Limbe');
     await _openPin(tester, state);
 
-    // Mile 4 sits in the south-west quarter of the shared map window.
-    await _tapMap(tester, 0.38, 0.78);
-
+    // The saved Buea pin is re-seeded on the closest Limbe neighbourhood.
     expect(find.text('Mile 4, Limbe'), findsWidgets);
     expect(find.text('2,500 FCFA'), findsOneWidget);
     expect(find.text('Hors zone desservie'), findsNothing);

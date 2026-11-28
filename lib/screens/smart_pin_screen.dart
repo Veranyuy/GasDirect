@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../data/location_service.dart';
@@ -7,7 +9,7 @@ import '../models/location.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
-import '../utils/service_area.dart';
+import '../utils/zone_coverage.dart';
 import '../widgets/gaz_top_bar.dart';
 import '../widgets/map_backdrop.dart';
 
@@ -22,11 +24,15 @@ class SmartPinScreen extends StatefulWidget {
 }
 
 class _SmartPinScreenState extends State<SmartPinScreen> {
-  /// Flat map window covering both launch cities (Buea is north, Limbe south).
-  static const double _latCenter = 4.0900;
-  static const double _lngCenter = 9.2450;
-  static const double _latSpan = 0.2400;
-  static const double _lngSpan = 0.3000;
+  /// Flat map window, framed on the neighbourhoods the selected depot serves in
+  /// the customer's city rather than a fixed Buea/Limbe box.
+  double _latCenter = kDefaultLatitude;
+  double _lngCenter = kDefaultLongitude;
+  double _latSpan = 0.0600;
+  double _lngSpan = 0.0800;
+
+  /// The selected depot's zones in [AppState.city]; the only coverage guard.
+  List<DeliveryZone> _cityZones = const [];
 
   late final TextEditingController _controller;
   late final LocationService _location;
@@ -49,13 +55,31 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_seeded) return;
     final state = GazScope.of(context);
+    _cityZones = zonesForCity(state.zones, state.city);
+    if (_seeded) return;
     _latitude = state.latitude;
     _longitude = state.longitude;
     _controller.text = state.landmark;
+    _frameOn(_cityZones);
+    // A pin saved in another city has no place on this map, so it is re-seeded
+    // on the closest neighbourhood this city's depot serves.
+    if (_cityZones.isNotEmpty && !_insideWindow) {
+      final zone = zoneForPin(_cityZones, _latitude, _longitude, maxKm: null);
+      if (zone != null) {
+        _latitude = zone.latitude;
+        _longitude = zone.longitude;
+        _controller.text = '';
+      }
+    }
     _seeded = true;
   }
+
+  bool get _insideWindow =>
+      _latitude >= _latCenter - _latSpan / 2 &&
+      _latitude <= _latCenter + _latSpan / 2 &&
+      _longitude >= _lngCenter - _lngSpan / 2 &&
+      _longitude <= _lngCenter + _lngSpan / 2;
 
   @override
   void dispose() {
@@ -63,18 +87,36 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
     super.dispose();
   }
 
-  ServiceArea? get _serviceArea => serviceAreaFor(_latitude, _longitude);
+  /// Frames the map on [zones], so every town gets the window its own depot
+  /// covers instead of the launch cities' rectangle.
+  void _frameOn(List<DeliveryZone> zones) {
+    if (zones.isEmpty) {
+      _latCenter = _latitude;
+      _lngCenter = _longitude;
+      _latSpan = 0.0600;
+      _lngSpan = 0.0800;
+      return;
+    }
+    var minLat = zones.first.latitude;
+    var maxLat = minLat;
+    var minLng = zones.first.longitude;
+    var maxLng = minLng;
+    for (final zone in zones) {
+      minLat = math.min(minLat, zone.latitude);
+      maxLat = math.max(maxLat, zone.latitude);
+      minLng = math.min(minLng, zone.longitude);
+      maxLng = math.max(maxLng, zone.longitude);
+    }
+    _latCenter = (minLat + maxLat) / 2;
+    _lngCenter = (minLng + maxLng) / 2;
+    _latSpan = math.max((maxLat - minLat) * 1.6, 0.0400);
+    _lngSpan = math.max((maxLng - minLng) * 1.6, 0.0500);
+  }
 
-  bool get _isCovered => _serviceArea != null;
-
-  /// Only zones from the city the pin lands in are eligible.
-  DeliveryZone? _zoneFor(AppState state) =>
-      nearestZone(
-        state.zones,
-        _latitude,
-        _longitude,
-        city: _serviceArea?.city,
-      );
+  /// The zone the pin is priced with, or null when this city has no zone near
+  /// it — which is the whole guardrail.
+  DeliveryZone? _pinZone(List<DeliveryZone> zones) =>
+      zoneForPin(zones, _latitude, _longitude);
 
   Offset _pinOffset(Size size) => Offset(
         size.width * (0.5 + (_longitude - _lngCenter) / _lngSpan),
@@ -96,7 +138,9 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
   /// the selected depot cannot price.
   Future<void> _usePresentLocation() async {
     if (_locating) return;
-    final t = GazScope.of(context).t;
+    final state = GazScope.of(context);
+    final t = state.t;
+    final zones = zonesForCity(state.zones, state.city);
     setState(() {
       _locating = true;
       _notice = null;
@@ -104,11 +148,15 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
     try {
       final fix = await _location.currentPosition();
       if (!mounted) return;
-      final covered = isInServiceArea(fix.latitude, fix.longitude);
+      final covered = zoneForPin(zones, fix.latitude, fix.longitude) != null;
       setState(() {
         _locating = false;
         _latitude = fix.latitude;
         _longitude = fix.longitude;
+        if (covered) {
+          _latCenter = fix.latitude;
+          _lngCenter = fix.longitude;
+        }
         _notice = covered ? t.locationSynced : t.locationOutOfArea;
       });
     } on LocationException catch (error) {
@@ -143,8 +191,10 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
   Widget build(BuildContext context) {
     final state = GazScope.of(context);
     final t = state.t;
-    // A pin outside both cities gets no zone, even if a catalog zone is near.
-    final zone = _isCovered ? _zoneFor(state) : null;
+    // The selected depot's zones in this city are the coverage: the pin is
+    // priced by the nearest one, and no zone means nothing can be delivered.
+    final zone = _pinZone(_cityZones);
+    final covered = zone != null;
     final zoneLabel = zone?.name ?? t.outsideCoverage;
 
     return Scaffold(
@@ -199,7 +249,16 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
                               _placeAt(pin + details.delta, size),
                           child: Stack(
                             children: [
-                              const Positioned.fill(child: MapBackdrop()),
+                              Positioned.fill(
+                                child: MapBackdrop(
+                                  cityLabel: state.city,
+                                  neighbourhoodLabels: [
+                                    for (final row in _cityZones)
+                                      if (row.neighborhood.isNotEmpty)
+                                        row.neighborhood,
+                                  ],
+                                ),
+                              ),
                               // Centred on the pin so the flame tip marks the
                               // exact coordinate, whatever the label is.
                               Positioned(
@@ -219,7 +278,7 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
                     ),
                   ),
                   // Room for the location sheet, so the visible map (and the
-                  // Limbe pin) stays above it instead of underneath.
+                  // pin) stays above it instead of underneath.
                   const SizedBox(height: 240),
                 ],
               ),
@@ -253,9 +312,8 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
                   '${_latitude.toStringAsFixed(3)}, ${_longitude.toStringAsFixed(3)}',
               zoneLabel: zoneLabel,
               fee: zone?.feeFcfa,
-              covered: _isCovered,
-              message: _notice ??
-                  (_isCovered ? null : t.outsideCoverageBanner),
+              covered: covered,
+              message: _notice ?? (covered ? null : t.outsideCoverageBanner),
               onConfirm: () => _confirm(state, zone),
             ),
           ),
