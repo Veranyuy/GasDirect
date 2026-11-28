@@ -1,0 +1,76 @@
+name: Deploy Flutter Web to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# GitHub Pages needs to write the deployment and mint an OIDC token for it.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One Pages deployment at a time; never cancel a publish that is already running.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build web
+        # The publishable (anon) key is public by design: it only grants what the
+        # Supabase row-level policies allow. The app reads it from
+        # SUPABASE_PUBLISHABLE_KEY (see lib/config/supabase_config.dart).
+        run: |
+          flutter build web --release \
+            --base-href "/GasDirect/" \
+            --dart-define=SUPABASE_URL=https://yqbamwkshtofusdnsowy.supabase.co \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_75b1xkcPuycuAN5cqIzHMA__OdE2gIq \
+            --dart-define=ENABLE_MOBILE_MONEY=false
+
+      # Pages serves 404.html for unknown paths, so a refresh on a nested URL
+      # still boots the app instead of showing GitHub's error page.
+      - name: Add SPA fallback
+        run: cp build/web/index.html build/web/404.html
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v4
+        with:
+          # Creates the Pages site with the "GitHub Actions" source on first run.
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
