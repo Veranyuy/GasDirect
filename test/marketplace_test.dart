@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gazdirect/data/auth_service.dart';
 import 'package:gazdirect/data/distributor_service.dart';
 import 'package:gazdirect/models/distributor.dart';
 import 'package:gazdirect/models/order.dart';
@@ -38,6 +39,41 @@ DistributorApplication _application({String city = 'Douala'}) =>
       registrationNumber: 'NIU-2026-114',
       brandsCarried: ['Total', 'Bocom'],
     ).copyWithCity(city);
+
+/// Accepts any valid pair, so a test can reach the signed-in owner paths
+/// without a Supabase session.
+class _OwnerAuth implements AuthGateway {
+  String? signedIn;
+
+  @override
+  Future<AuthAccount> signIn({
+    required String email,
+    required String password,
+  }) async {
+    signedIn = email.trim().toLowerCase();
+    return AuthAccount(email: signedIn!);
+  }
+
+  @override
+  Future<AuthAccount> signUp({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+  }) async {
+    signedIn = email.trim().toLowerCase();
+    return AuthAccount(email: signedIn!);
+  }
+
+  @override
+  Future<void> signOut() async => signedIn = null;
+
+  @override
+  Future<AccountProfile> accountProfile() async => AccountProfile.empty;
+
+  @override
+  Future<void> savePreferredCity(String city) async {}
+}
 
 /// Small helper so the application helper stays const-friendly.
 extension on DistributorApplication {
@@ -161,6 +197,56 @@ void main() {
 
       await market.setApproval('dep-limbe', DistributorApproval.approved);
       expect(await market.approved(city: 'Limbe'), hasLength(1));
+    });
+  });
+
+  group('depot profile', () {
+    test('saving details updates mine and reloads the marketplace', () async {
+      final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
+      // A non-default commission, so a lost write is visible.
+      await market.setCommission('dep-limbe', 0.08);
+      final state = AppState(
+        market: market,
+        auth: _OwnerAuth(),
+        demoMode: true,
+      );
+      await state.signInAccount(
+        email: 'owner@example.com',
+        password: 'GazDirect-2026!',
+      );
+      await state.loadMarketplace();
+      await state.setCity('Limbe');
+      expect(state.isApprovedDistributor, isTrue);
+      expect(state.distributors.single.businessName, 'Limbe Coastal Gas');
+
+      final updated = await state.updateDistributorProfile(
+        businessName: 'Limbe Shore Gas',
+        neighborhood: 'Down Beach',
+        depotAddress: 'Down Beach, beside the fish market',
+        phone: '677451899',
+        brandsCarried: ['Tradex', 'Bocom'],
+      );
+
+      // The saved row is the owner's depot, with the edited details.
+      expect(updated.id, 'dep-limbe');
+      expect(state.myDistributor?.id, 'dep-limbe');
+      expect(state.myDistributor?.businessName, 'Limbe Shore Gas');
+      expect(state.myDistributor?.neighborhood, 'Down Beach');
+      expect(
+        state.myDistributor?.depotAddress,
+        'Down Beach, beside the fish market',
+      );
+      expect(state.myDistributor?.phone, contains('677451899'));
+      expect(state.myDistributor?.brandsCarried, ['Tradex', 'Bocom']);
+
+      // The customer list was reloaded, not left on the stale copy.
+      expect(state.distributors.single.businessName, 'Limbe Shore Gas');
+
+      // Verdict, commission and city stay where the platform put them.
+      expect(state.myDistributor?.approvalStatus, DistributorApproval.approved);
+      expect(state.myDistributor?.commissionRate, closeTo(0.08, 1e-9));
+      expect(state.myDistributor?.city, 'Limbe');
+      expect((await market.mine())!.businessName, 'Limbe Shore Gas');
     });
   });
 

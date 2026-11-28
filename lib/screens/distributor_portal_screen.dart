@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../data/distributor_service.dart';
 import '../l10n/market_strings.dart';
 import '../models/distributor.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/payment_phone.dart';
 import 'distributor/portal_catalogue_tab.dart';
 import 'distributor/portal_orders_tab.dart';
 import 'distributor/portal_riders_tab.dart';
@@ -27,6 +29,38 @@ class DistributorPortalScreen extends StatefulWidget {
 class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
   int _index = 0;
   bool _toggling = false;
+  bool _savingProfile = false;
+
+  /// Collects the owner-editable details and sends them through the gateway.
+  /// The verdict and the commission are never part of this form.
+  Future<void> _editProfile(Distributor depot) async {
+    final state = GazScope.of(context);
+    final strings = MarketStrings(state.language);
+    final draft = await showDialog<_ProfileDraft>(
+      context: context,
+      builder: (_) => _ProfileDialog(depot: depot, strings: strings),
+    );
+    if (draft == null || !mounted) return;
+    setState(() => _savingProfile = true);
+    try {
+      await state.updateDistributorProfile(
+        businessName: draft.businessName,
+        neighborhood: draft.neighborhood,
+        depotAddress: draft.depotAddress,
+        phone: draft.phone,
+        brandsCarried: draft.brands,
+      );
+      _toast(strings.profileSaved);
+    } on DistributorException catch (error) {
+      _toast(error.failure == DistributorFailure.invalid
+          ? strings.invalidValue
+          : strings.saveFailed);
+    } catch (_) {
+      _toast(strings.saveFailed);
+    } finally {
+      if (mounted) setState(() => _savingProfile = false);
+    }
+  }
 
   Future<void> _toggleOpen(bool isOpen) async {
     final state = GazScope.of(context);
@@ -132,6 +166,13 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            key: const ValueKey('portal-edit-profile'),
+            tooltip: strings.editProfile,
+            onPressed: _savingProfile ? null : () => _editProfile(depot),
+            icon: const Icon(Icons.edit_outlined, size: 20),
+            color: AppColors.inkMuted,
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Switch(
@@ -217,6 +258,194 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
                   ),
               ],
             ),
+    );
+  }
+}
+
+/// What the profile form hands back once its fields are valid.
+class _ProfileDraft {
+  const _ProfileDraft({
+    required this.businessName,
+    required this.neighborhood,
+    required this.depotAddress,
+    required this.phone,
+    required this.brands,
+  });
+
+  final String businessName;
+  final String neighborhood;
+  final String depotAddress;
+
+  /// Nine digits, no country prefix; the gateway adds `+237`.
+  final String phone;
+  final List<String> brands;
+}
+
+/// Edits the details an owner may change. The city, the approval verdict and
+/// the commission are deliberately absent: the first keeps zones and riders
+/// consistent, and the database pins the last two.
+class _ProfileDialog extends StatefulWidget {
+  const _ProfileDialog({required this.depot, required this.strings});
+
+  final Distributor depot;
+  final MarketStrings strings;
+
+  @override
+  State<_ProfileDialog> createState() => _ProfileDialogState();
+}
+
+class _ProfileDialogState extends State<_ProfileDialog> {
+  late final TextEditingController _business =
+      TextEditingController(text: widget.depot.businessName);
+  late final TextEditingController _neighborhood =
+      TextEditingController(text: widget.depot.neighborhood);
+  late final TextEditingController _landmark =
+      TextEditingController(text: widget.depot.depotAddress);
+  late final TextEditingController _phone =
+      TextEditingController(text: PaymentPhone.pretty(widget.depot.phone));
+  late final TextEditingController _brands =
+      TextEditingController(text: widget.depot.brandsCarried.join(', '));
+  String? _error;
+
+  @override
+  void dispose() {
+    _business.dispose();
+    _neighborhood.dispose();
+    _landmark.dispose();
+    _phone.dispose();
+    _brands.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final digits = PaymentPhone.normalize(_phone.text);
+    final neighborhood = _neighborhood.text.trim();
+    final landmark = _landmark.text.trim();
+    if (_business.text.trim().length < 2 ||
+        neighborhood.isEmpty ||
+        !PaymentPhone.isCameroonNumber(digits)) {
+      setState(() => _error = widget.strings.invalidValue);
+      return;
+    }
+    Navigator.of(context).pop(
+      _ProfileDraft(
+        businessName: _business.text.trim(),
+        neighborhood: neighborhood,
+        depotAddress: landmark.isEmpty ? neighborhood : landmark,
+        phone: digits,
+        brands: [
+          for (final brand in _brands.text.split(','))
+            if (brand.trim().isNotEmpty) brand.trim(),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = widget.strings;
+    return AlertDialog(
+      backgroundColor: AppColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Text(strings.editProfile),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const ValueKey('profile-business'),
+              controller: _business,
+              textCapitalization: TextCapitalization.words,
+              style: const TextStyle(fontSize: 14, color: AppColors.ink),
+              decoration: InputDecoration(
+                labelText: strings.businessName,
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('profile-neighborhood'),
+              controller: _neighborhood,
+              textCapitalization: TextCapitalization.words,
+              style: const TextStyle(fontSize: 14, color: AppColors.ink),
+              decoration: InputDecoration(
+                labelText: strings.depotNeighborhood,
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('profile-landmark'),
+              controller: _landmark,
+              textCapitalization: TextCapitalization.sentences,
+              style: const TextStyle(fontSize: 14, color: AppColors.ink),
+              decoration: InputDecoration(
+                labelText: strings.depotLandmark,
+                hintText: 'Opposite the market, blue gate',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('profile-phone'),
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              style: const TextStyle(fontSize: 14, color: AppColors.ink),
+              decoration: InputDecoration(
+                labelText: strings.businessPhone,
+                hintText: '6XX XX XX XX',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('profile-brands'),
+              controller: _brands,
+              style: const TextStyle(fontSize: 14, color: AppColors.ink),
+              decoration: InputDecoration(
+                labelText: strings.brandsCarried,
+                hintText: strings.brandsHint,
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              strings.profileRestricted,
+              style: AppText.label.copyWith(fontSize: 10.5, height: 1.35),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFB3261E),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            GazScope.of(context).t.dispatchCancel,
+            style: const TextStyle(color: AppColors.inkMuted),
+          ),
+        ),
+        FilledButton(
+          key: const ValueKey('profile-save'),
+          onPressed: _save,
+          style: FilledButton.styleFrom(backgroundColor: AppColors.ink),
+          child: Text(strings.save),
+        ),
+      ],
     );
   }
 }

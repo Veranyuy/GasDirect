@@ -287,6 +287,13 @@ class MarketStrings {
   String get depotToggled => _s('Depot updated', 'Dépôt mis à jour');
   String get depotToggleFailed =>
       _s('Could not update the depot', 'Mise à jour du dépôt impossible');
+  String get editProfile => _s('Edit depot details', 'Modifier le dépôt');
+  String get profileSaved =>
+      _s('Depot details updated', 'Détails du dépôt mis à jour');
+  String get profileRestricted => _s(
+        'Approval status and commission are set by GazDirect.',
+        'Le statut d’approbation et la commission sont fixés par GazDirect.',
+      );
 
   // Platform console -------------------------------------------------------
   String get tabDistributors => _s('Distributors', 'Distributeurs');

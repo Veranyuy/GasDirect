@@ -567,6 +567,33 @@ class AppState extends ChangeNotifier {
     return updated;
   }
 
+  /// Edits the owner-facing depot details. The verdict, the commission and the
+  /// rating are pinned by the database trigger, so the portal cannot change
+  /// them even if the payload tried to.
+  Future<Distributor> updateDistributorProfile({
+    required String businessName,
+    required String neighborhood,
+    required String depotAddress,
+    required String phone,
+    required List<String> brandsCarried,
+  }) async {
+    final depot = _myDistributor;
+    if (depot == null) {
+      throw const DistributorException(DistributorFailure.notSignedIn);
+    }
+    final updated = await _bounded(_market.updateProfile(
+      id: depot.id,
+      businessName: businessName,
+      neighborhood: neighborhood,
+      depotAddress: depotAddress,
+      phone: phone,
+      brandsCarried: brandsCarried,
+    ));
+    _myDistributor = updated;
+    await loadMarketplace();
+    return updated;
+  }
+
   /// Refreshes the depot after the platform console changed its verdict.
   Future<void> refreshDistributor() async {
     await loadMarketplace();
