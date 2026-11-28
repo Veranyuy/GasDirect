@@ -255,6 +255,10 @@ class AdminStrings {
       _s('Confirmed deliveries', 'Livraisons confirmées');
   String get revenue => _s('Revenue', 'Recettes');
   String get splitTitle => _s('Orders by city', 'Commandes par ville');
+  String get splitHint => _s(
+        'Orders that weren’t cancelled, biggest revenue first.',
+        'Commandes non annulées, classées par chiffre d’affaires.',
+      );
   String get ordersWord => _s('orders', 'commandes');
 
   // Team --------------------------------------------------------------------

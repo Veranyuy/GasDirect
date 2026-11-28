@@ -26,6 +26,7 @@ Order _order({
   required String city,
   required int total,
   OrderStatus status = OrderStatus.delivered,
+  String? zone,
 }) =>
     Order(
       id: id,
@@ -35,7 +36,7 @@ Order _order({
       quantity: 1,
       unitPriceFcfa: total,
       deliveryFeeFcfa: 0,
-      zoneName: city,
+      zoneName: zone ?? city,
       landmark: 'Test landmark',
       latitude: 4.05,
       longitude: 9.70,
@@ -128,9 +129,20 @@ void main() {
       ),
     ], now);
 
-    expect(sales.ordersCount, 5);
+    // The cancelled order is not part of the day's trading, so it is neither
+    // in the volume KPI nor on a city card.
+    expect(sales.ordersCount, 4);
     expect(sales.deliveredCount, 3);
     expect(sales.revenueFcfa, 9000 + 12000 + 3000 + 7000);
+    // Cards and KPIs describe the same orders, so they add up exactly.
+    expect(
+      sales.cities.fold<int>(0, (sum, city) => sum + city.orders),
+      sales.ordersCount,
+    );
+    expect(
+      sales.cities.fold<int>(0, (sum, city) => sum + city.revenueFcfa),
+      sales.revenueFcfa,
+    );
     expect(
       sales.cities.map((city) => city.city),
       ['Yaoundé', 'Douala'],
@@ -138,5 +150,19 @@ void main() {
     expect(sales.cities.first.orders, 2);
     expect(sales.cities.first.revenueFcfa, 19000);
     expect(sales.cities.last.revenueFcfa, 12000);
+  });
+
+  test('AdminSales finds the town of an order saved before cities were stored',
+      () {
+    final now = DateTime(2026, 11, 28, 15);
+    final sales = AdminSales.from([
+      _order(id: 'a', city: '', total: 5000, zone: 'Bonapriso, Douala'),
+      _order(id: 'b', city: 'Douala', total: 4000, zone: 'Bali, Douala'),
+    ], now);
+
+    expect(sales.ordersCount, 2);
+    expect(sales.cities.single.city, 'Douala');
+    expect(sales.cities.single.orders, 2);
+    expect(sales.cities.single.revenueFcfa, 9000);
   });
 }

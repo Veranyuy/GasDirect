@@ -121,6 +121,12 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
             ),
             const SizedBox(height: 20),
             Text(s.splitTitle, style: AppText.cardTitle),
+            const SizedBox(height: 2),
+            // Names the reading, so nobody expects cancelled orders on cards.
+            Text(
+              s.splitHint,
+              style: AppText.label.copyWith(color: AppColors.inkMuted),
+            ),
             const SizedBox(height: 10),
             if (sales.cities.isEmpty)
               AdminEmptyView(
