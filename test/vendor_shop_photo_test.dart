@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:gazdirect/data/auth_service.dart';
 import 'package:gazdirect/data/distributor_service.dart';
 import 'package:gazdirect/data/gas_repository.dart';
@@ -83,6 +84,13 @@ const ShopItem _photoItem = ShopItem(
   imageUrl: 'https://example.invalid/shop-images/brake-pads.jpg',
 );
 
+/// The photo card asks camera or gallery first; take the gallery option to
+/// drive the fake picker in tests.
+Future<void> _pickGallery(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('shop-photo-gallery')));
+  await tester.pumpAndSettle();
+}
+
 /// Serves one photo item and one photo-less item to the customer storefront.
 class _ShopRepository implements GasRepository {
   const _ShopRepository();
@@ -158,7 +166,7 @@ void main() {
       Scaffold(
         body: PortalCatalogueTab(
           depot: depot,
-          pickImage: () async => _jpeg,
+          pickImage: (_) async => _jpeg,
         ),
       ),
       state: state,
@@ -174,6 +182,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('shop-photo-card')));
     await tester.pumpAndSettle();
+    await _pickGallery(tester);
 
     // The upload landed in the depot's own folder and is previewed.
     expect(find.byKey(const ValueKey('shop-photo-preview')), findsOneWidget);
@@ -236,7 +245,7 @@ void main() {
       Scaffold(
         body: PortalCatalogueTab(
           depot: depot,
-          pickImage: () async => _jpeg,
+          pickImage: (_) async => _jpeg,
         ),
       ),
       state: state,
@@ -253,6 +262,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('shop-photo-replace')));
     await tester.pumpAndSettle();
+    await _pickGallery(tester);
     await tester.tap(find.byKey(const ValueKey('save-shop-item')));
     await tester.pumpAndSettle();
 
@@ -277,6 +287,260 @@ void main() {
         .firstWhere((row) => row.id == item.id);
     expect(cleared.imageUrl, isNull);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the photo card offers camera and gallery', (tester) async {
+    final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
+    final state = await _ownerState(market);
+    final depot = state.myDistributor!;
+    ImageSource? sourceUsed;
+
+    await _pump(
+      tester,
+      Scaffold(
+        body: PortalCatalogueTab(
+          depot: depot,
+          pickImage: (source) async {
+            sourceUsed = source;
+            return _jpeg;
+          },
+        ),
+      ),
+      state: state,
+      size: const Size(390, 844),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('portal-add-shop-item')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('shop-photo-card')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('shop-photo-source-sheet')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('shop-photo-camera')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shop-photo-gallery')), findsOneWidget);
+
+    // A part on the shelf is photographed on the spot.
+    await tester.tap(find.byKey(const ValueKey('shop-photo-camera')));
+    await tester.pumpAndSettle();
+
+    expect(sourceUsed, ImageSource.camera);
+    expect(find.byKey(const ValueKey('shop-photo-preview')), findsOneWidget);
+    expect(market.uploadedShopImages.single, contains('/${depot.id}/'));
+    expect(market.uploadedShopImages.single, endsWith('.jpg'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('replacing or removing a photo deletes the replaced file', (
+    tester,
+  ) async {
+    final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
+    final state = await _ownerState(market);
+    final depot = state.myDistributor!;
+    final original = await market.uploadShopImage(
+      distributorId: depot.id,
+      bytes: _jpeg,
+      fileName: 'first photo.jpg',
+    );
+    final item = await market.saveShopItem(
+      distributorId: depot.id,
+      nameEn: 'Regulator Head',
+      nameFr: 'Tête de détendeur',
+      category: 'accessories',
+      priceFcfa: 2500,
+      stockQty: 4,
+      isAvailable: true,
+      imageUrl: original,
+    );
+
+    await _pump(
+      tester,
+      Scaffold(
+        body: PortalCatalogueTab(
+          depot: depot,
+          pickImage: (_) async => _jpeg,
+        ),
+      ),
+      state: state,
+      size: const Size(390, 844),
+    );
+
+    Future<void> openEditor() async {
+      await _scrollTo(
+        tester,
+        find.byKey(ValueKey('portal-edit-shop-${item.id}')),
+      );
+      await tester.tap(find.byKey(ValueKey('portal-edit-shop-${item.id}')));
+      await tester.pumpAndSettle();
+    }
+
+    await openEditor();
+    await tester.tap(find.byKey(const ValueKey('shop-photo-replace')));
+    await tester.pumpAndSettle();
+    await _pickGallery(tester);
+    await tester.tap(find.byKey(const ValueKey('save-shop-item')));
+    await tester.pumpAndSettle();
+
+    // The saved replacement survives; the photo it replaced is gone.
+    final replaced = (await market.shopItems(depot.id))
+        .firstWhere((row) => row.id == item.id);
+    expect(replaced.imageUrl, isNot(original));
+    expect(market.deletedShopImages, [original]);
+
+    await openEditor();
+    await tester.tap(find.byKey(const ValueKey('shop-photo-remove')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('save-shop-item')));
+    await tester.pumpAndSettle();
+
+    // Removing the photo deletes the file too, not just the URL.
+    final cleared = (await market.shopItems(depot.id))
+        .firstWhere((row) => row.id == item.id);
+    expect(cleared.imageUrl, isNull);
+    expect(market.deletedShopImages, [original, replaced.imageUrl]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cancelling a new item sweeps the photo it uploaded', (
+    tester,
+  ) async {
+    final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
+    final state = await _ownerState(market);
+    final depot = state.myDistributor!;
+    final before = (await market.shopItems(depot.id)).length;
+
+    await _pump(
+      tester,
+      Scaffold(
+        body: PortalCatalogueTab(
+          depot: depot,
+          pickImage: (_) async => _jpeg,
+        ),
+      ),
+      state: state,
+      size: const Size(390, 844),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('portal-add-shop-item')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('shop-photo-card')));
+    await tester.pumpAndSettle();
+    await _pickGallery(tester);
+    expect(find.byKey(const ValueKey('shop-photo-preview')), findsOneWidget);
+    final upload = market.uploadedShopImages.single;
+    expect(market.deletedShopImages, isEmpty);
+
+    // Dismiss the form without saving.
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('shop-photo-dropzone')), findsNothing);
+    expect(market.deletedShopImages, [upload]);
+    expect((await market.shopItems(depot.id)).length, before);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cancelling an edit keeps the saved photo and sweeps the new one', (
+    tester,
+  ) async {
+    final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
+    final state = await _ownerState(market);
+    final depot = state.myDistributor!;
+    final original = await market.uploadShopImage(
+      distributorId: depot.id,
+      bytes: _jpeg,
+      fileName: 'saved.jpg',
+    );
+    final item = await market.saveShopItem(
+      distributorId: depot.id,
+      nameEn: 'Hose Clamps',
+      nameFr: 'Colliers de serrage',
+      category: 'accessories',
+      priceFcfa: 500,
+      stockQty: 20,
+      isAvailable: true,
+      imageUrl: original,
+    );
+
+    await _pump(
+      tester,
+      Scaffold(
+        body: PortalCatalogueTab(
+          depot: depot,
+          pickImage: (_) async => _jpeg,
+        ),
+      ),
+      state: state,
+      size: const Size(390, 844),
+    );
+
+    await _scrollTo(
+      tester,
+      find.byKey(ValueKey('portal-edit-shop-${item.id}')),
+    );
+    await tester.tap(find.byKey(ValueKey('portal-edit-shop-${item.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('shop-photo-replace')));
+    await tester.pumpAndSettle();
+    await _pickGallery(tester);
+    final replacement = market.uploadedShopImages.last;
+    expect(replacement, isNot(original));
+
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+
+    // The abandoned pick goes; the item's live photo stays.
+    expect(market.deletedShopImages, [replacement]);
+    final kept = (await market.shopItems(depot.id))
+        .firstWhere((row) => row.id == item.id);
+    expect(kept.imageUrl, original);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('photo deletion stays inside the depot folder', () async {
+    final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
+    final url = await market.uploadShopImage(
+      distributorId: 'dep-limbe',
+      bytes: _jpeg,
+    );
+    expect(shopImagePathFromUrl(url), startsWith('dep-limbe/'));
+    expect(
+      shopImagePathFromUrl(
+        'https://yqbamwkshtofusdnsowy.supabase.co/storage/v1/object/public/'
+        'shop-images/44444444-4444-4444-8444-444444444401/1764-shop-item.jpg',
+      ),
+      '44444444-4444-4444-8444-444444444401/1764-shop-item.jpg',
+    );
+    expect(
+      shopImagePathFromUrl('https://example.invalid/shop-images/x.jpg'),
+      isNull,
+    );
+
+    await market.deleteShopImage(distributorId: 'dep-limbe', imageUrl: url);
+    expect(market.deletedShopImages, [url]);
+
+    await expectLater(
+      market.deleteShopImage(
+        distributorId: 'dep-limbe',
+        imageUrl: url.replaceFirst('dep-limbe/', 'dep-douala/'),
+      ),
+      throwsA(
+        isA<DistributorException>().having(
+          (error) => error.failure,
+          'failure',
+          DistributorFailure.forbidden,
+        ),
+      ),
+    );
+
+    // A URL outside the bucket has no object to remove, so it is ignored.
+    await market.deleteShopImage(
+      distributorId: 'dep-limbe',
+      imageUrl: 'https://example.invalid/shop-images/x.jpg',
+    );
+    expect(market.deletedShopImages, [url]);
   });
 
   test('uploads stay inside the depot folder and refuse other depots', () async {

@@ -384,6 +384,7 @@ class GazStrings {
   String get shopRemoveOne => _s('Remove one', 'Retirer un');
   String shopInStock(int qty) => _s('$qty in stock', '$qty en stock');
   String get shopOutOfStock => _s('Out of stock', 'Rupture de stock');
+  String get shopViewPhoto => _s('View photo', 'Voir la photo');
   String get shopCartEmpty =>
       _s('No extras added yet', 'Aucun extra ajouté');
   String get shopAddToGas =>

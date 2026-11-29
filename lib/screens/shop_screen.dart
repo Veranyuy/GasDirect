@@ -5,7 +5,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../widgets/gaz_top_bar.dart';
-import '../widgets/shop_item_image.dart';
+import '../widgets/shop_item_photo_sheet.dart';
 import 'checkout_screen.dart';
 
 /// Gas parts and household extras, grouped by category, with a cart that can
@@ -95,7 +95,7 @@ class _ShopItemTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          ShopItemImage(item: item, size: 44),
+          ShopItemPhotoButton(item: item, size: 44),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

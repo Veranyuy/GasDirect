@@ -120,6 +120,14 @@ abstract class DistributorGateway {
     String fileName = '',
   });
 
+  /// Removes one of the depot's own photos from `shop-images`, so replacing or
+  /// clearing an item's photo never leaves the old object behind. A URL outside
+  /// the bucket is ignored; one in another depot's folder is refused.
+  Future<void> deleteShopImage({
+    required String distributorId,
+    required String imageUrl,
+  });
+
   Future<DeliveryZone> saveZone({
     String? id,
     required String distributorId,
@@ -461,6 +469,30 @@ class SupabaseDistributorGateway implements DistributorGateway {
       return ShopItem.fromJson(row);
     } catch (error) {
       _fail(error);
+    }
+  }
+
+  @override
+  Future<void> deleteShopImage({
+    required String distributorId,
+    required String imageUrl,
+  }) async {
+    final folder = distributorId.trim();
+    if (folder.isEmpty) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final path = shopImagePathFromUrl(imageUrl);
+    if (path == null) return;
+    // The folder prefix and the storage DELETE policy both keep a depot inside
+    // its own `<distributor_id>/` folder.
+    if (!path.startsWith('$folder/')) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    try {
+      await _client.storage.from(kShopImagesBucket).remove([path]);
+    } catch (error) {
+      debugPrint('GazDirect: distributor photo delete failed ($error)');
+      throw const DistributorException(DistributorFailure.unavailable);
     }
   }
 
@@ -835,6 +867,13 @@ class UnavailableDistributorGateway implements DistributorGateway {
       _offline();
 
   @override
+  Future<void> deleteShopImage({
+    required String distributorId,
+    required String imageUrl,
+  }) async =>
+      _offline();
+
+  @override
   Future<DeliveryZone> saveZone({
     String? id,
     required String distributorId,
@@ -953,6 +992,12 @@ class MockDistributorGateway implements DistributorGateway {
   final List<DeliveryZone> _zones;
   final List<Rider> _riders;
   int _seq = 1;
+
+  /// Public photo URLs the mock handed out, in upload order.
+  final List<String> uploadedShopImages = [];
+
+  /// Public photo URLs the mock removed, in deletion order.
+  final List<String> deletedShopImages = [];
 
   Distributor? _find(String id) {
     for (final depot in _distributors) {
@@ -1224,8 +1269,24 @@ class MockDistributorGateway implements DistributorGateway {
       throw const DistributorException(DistributorFailure.unavailable);
     }
     final extension = shopImageExtension(shopImageContentType(bytes));
-    return 'https://mock.supabase.co/storage/v1/object/public/'
+    final url = 'https://mock.supabase.co/storage/v1/object/public/'
         '$kShopImagesBucket/${depot.id}/${_seq++}-shop-item.$extension';
+    uploadedShopImages.add(url);
+    return url;
+  }
+
+  @override
+  Future<void> deleteShopImage({
+    required String distributorId,
+    required String imageUrl,
+  }) async {
+    final depot = _requireApprovedOwn(distributorId);
+    final path = shopImagePathFromUrl(imageUrl);
+    if (path == null) return;
+    if (!path.startsWith('${depot.id}/')) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    deletedShopImages.add(imageUrl);
   }
 
   @override

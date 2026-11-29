@@ -218,6 +218,9 @@ class MarketStrings {
   String get itemStock => _s('Stock', 'Stock');
   String get photoUrl => _s('Photo', 'Photo');
   String get choosePhoto => _s('Choose photo', 'Choisir une photo');
+  String get takePhoto => _s('Take a photo', 'Prendre une photo');
+  String get chooseFromGallery =>
+      _s('Choose from gallery', 'Choisir dans la galerie');
   String get uploadingPhoto => _s('Uploading…', 'Envoi…');
   String get productPhoto => _s('Product photo', 'Photo du produit');
   String get tapToUploadPhoto =>

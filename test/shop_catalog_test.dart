@@ -14,6 +14,7 @@ import 'package:gazdirect/models/order.dart';
 import 'package:gazdirect/models/shop_item.dart';
 import 'package:gazdirect/screens/admin/admin_catalogue_tab.dart';
 import 'package:gazdirect/screens/admin/admin_shop_item_editor.dart';
+import 'package:gazdirect/screens/home_screen.dart';
 import 'package:gazdirect/screens/shop_screen.dart';
 import 'package:gazdirect/state/app_state.dart';
 import 'package:gazdirect/theme/app_theme.dart';
@@ -152,6 +153,124 @@ void main() {
       expect(GazStrings(AppLanguage.en).shopCategory('auto_part'),
           'Car & auto parts');
       expect(GazStrings(AppLanguage.fr).shopCategory('auto_part'), 'Pièces auto');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('shop photo preview', () {
+    testWidgets('tapping a shop thumbnail opens the depot photo larger',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(repository: const _ShopRepository());
+      await state.load();
+
+      await _pump(
+        tester,
+        const ShopScreen(),
+        state: state,
+        size: const Size(390, 844),
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('shop-photo-open-shop-brake-pads')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('shop-photo-sheet')), findsOneWidget);
+      final large = tester.widget<Image>(
+        find.byKey(const ValueKey('shop-photo-large-shop-brake-pads')),
+      );
+      expect(
+        (large.image as NetworkImage).url,
+        'https://example.invalid/shop-images/brake-pads.jpg',
+      );
+      // Far bigger than the 44px thumbnail it was opened from.
+      expect(
+        tester
+            .getSize(
+              find.byKey(const ValueKey('shop-photo-large-shop-brake-pads')),
+            )
+            .width,
+        greaterThan(240),
+      );
+      // Test HTTP always fails, so the enlarged tile falls back cleanly.
+      expect(
+        find.byKey(const ValueKey('shop-photo-large-fallback-shop-brake-pads')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('shop-photo-sheet-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('shop-photo-sheet')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an item without a photo previews the category tile',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+
+      await _pump(
+        tester,
+        const ShopScreen(),
+        state: state,
+        size: const Size(390, 844),
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('shop-photo-open-shop-hose-pipe')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('shop-photo-sheet')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('shop-photo-large-shop-hose-pipe')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('shop-photo-large-fallback-shop-hose-pipe'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byIcon(ShopItemImage.iconFor('accessories')),
+        findsWidgets,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the home shelf thumbnail opens the same preview',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      await state.load();
+
+      await _pump(
+        tester,
+        const Scaffold(body: HomeScreen()),
+        state: state,
+        size: const Size(390, 844),
+      );
+
+      final thumb =
+          find.byKey(const ValueKey('shop-photo-open-shop-hose-pipe'));
+      await tester.scrollUntilVisible(
+        thumb,
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(thumb);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('shop-photo-sheet')), findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey('shop-photo-large-fallback-shop-hose-pipe'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   });

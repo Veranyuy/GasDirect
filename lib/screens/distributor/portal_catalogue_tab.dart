@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../data/distributor_service.dart';
 import '../../l10n/market_strings.dart';
 import '../../models/distributor.dart';
 import '../../models/gas_product.dart';
@@ -15,19 +16,114 @@ import '../../widgets/market_ui.dart';
 import '../../widgets/shop_item_image.dart';
 
 /// Bytes of a photo chosen for a shop item; null when the picker is dismissed.
-typedef ShopItemPhotoPicker = Future<Uint8List?> Function();
+///
+/// [source] is the place the vendor chose: the camera for a part on the shelf,
+/// or the gallery for a photo taken earlier.
+typedef ShopItemPhotoPicker = Future<Uint8List?> Function(ImageSource source);
 
-/// Gallery-only picker that downscales and re-encodes a phone photo, so a
-/// 12 MP JPEG leaves the device at a few hundred KB instead of several MB.
-/// Works on Flutter Web (canvas resize) and on mobile through `image_picker`.
-Future<Uint8List?> pickShopItemPhoto() async {
+/// Picker that downscales and re-encodes a phone photo, so a 12 MP JPEG leaves
+/// the device at a few hundred KB instead of several MB, whether it came from
+/// the camera or the gallery. Works on Flutter Web (canvas resize) and on
+/// mobile through `image_picker`.
+Future<Uint8List?> pickShopItemPhoto(ImageSource source) async {
   final file = await ImagePicker().pickImage(
-    source: ImageSource.gallery,
+    source: source,
     maxWidth: 1600,
     maxHeight: 1600,
     imageQuality: 82,
   );
   return file?.readAsBytes();
+}
+
+/// Asks whether the photo is being taken now or already exists on the device.
+Future<ImageSource?> chooseShopPhotoSource(
+  BuildContext context,
+  MarketStrings strings,
+) {
+  return showModalBottomSheet<ImageSource>(
+    context: context,
+    backgroundColor: AppColors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    ),
+    builder: (sheetContext) => SafeArea(
+      key: const ValueKey('shop-photo-source-sheet'),
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 42,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: AppColors.line,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Text(strings.productPhoto, style: AppText.sectionTitle),
+            const SizedBox(height: 4),
+            _PhotoSourceTile(
+              key: const ValueKey('shop-photo-camera'),
+              icon: Icons.photo_camera_outlined,
+              label: strings.takePhoto,
+              onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+            ),
+            _PhotoSourceTile(
+              key: const ValueKey('shop-photo-gallery'),
+              icon: Icons.photo_library_outlined,
+              label: strings.chooseFromGallery,
+              onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _PhotoSourceTile extends StatelessWidget {
+  const _PhotoSourceTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: onTap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      leading: Container(
+        width: 38,
+        height: 38,
+        decoration: const BoxDecoration(
+          color: AppColors.flameSoft,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 19, color: AppColors.flame),
+      ),
+      title: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+    );
+  }
 }
 
 /// The depot's own catalogue: cylinder refill prices and shop items with
@@ -105,38 +201,79 @@ class _PortalCatalogueTabState extends State<PortalCatalogueTab> {
   }
 
   Future<void> _editShopItem([ShopItem? item]) async {
+    final api = GazScope.of(context).distributorApi;
+    // Every photo this form uploads, so the ones the row does not keep can be
+    // removed again instead of lingering in the bucket.
+    final uploads = <String>[];
     final draft = await showDialog<_ShopDraft>(
       context: context,
       builder: (_) => _ShopDialog(
         item: item,
         strings: _strings,
         pickImage: widget.pickImage,
-        upload: (bytes, name) =>
-            GazScope.of(context).distributorApi.uploadShopImage(
-                  distributorId: widget.depot.id,
-                  bytes: bytes,
-                  fileName: name,
-                ),
+        upload: (bytes, name) async {
+          final url = await api.uploadShopImage(
+            distributorId: widget.depot.id,
+            bytes: bytes,
+            fileName: name,
+          );
+          uploads.add(url);
+          return url;
+        },
       ),
     );
-    if (draft == null || !mounted) return;
+    // Nothing the form uploaded is reachable from a row. Deletion needs no
+    // widget state, so it also runs when the page closed under the dialog.
+    if (draft == null || !mounted) {
+      await _removeShopPhotos(api, uploads);
+      return;
+    }
+    final imageUrl = (draft.imageUrl ?? '').trim();
     try {
-      await GazScope.of(context).distributorApi.saveShopItem(
-            id: item?.id,
-            distributorId: widget.depot.id,
-            nameEn: draft.nameEn,
-            nameFr: draft.nameFr,
-            category: draft.category,
-            priceFcfa: draft.price,
-            stockQty: draft.stock,
-            isAvailable: draft.available,
-            imageUrl: draft.imageUrl,
-            sortOrder: item?.sortOrder ?? 0,
-          );
-      _toast(_strings.saved);
-      await _load();
+      await api.saveShopItem(
+        id: item?.id,
+        distributorId: widget.depot.id,
+        nameEn: draft.nameEn,
+        nameFr: draft.nameFr,
+        category: draft.category,
+        priceFcfa: draft.price,
+        stockQty: draft.stock,
+        isAvailable: draft.available,
+        imageUrl: imageUrl,
+        sortOrder: item?.sortOrder ?? 0,
+      );
     } catch (_) {
+      // The row still points at its previous photo, so every upload is unused.
+      await _removeShopPhotos(api, uploads);
       _toast(_strings.saveFailed);
+      return;
+    }
+    // The row keeps `imageUrl`; the photos it replaced are unreachable now.
+    final previous = (item?.imageUrl ?? '').trim();
+    await _removeShopPhotos(api, {
+      for (final url in uploads)
+        if (url != imageUrl) url,
+      if (previous.isNotEmpty && previous != imageUrl) previous,
+    });
+    _toast(_strings.saved);
+    await _load();
+  }
+
+  /// Best-effort removal of photos no row points at: an orphan is invisible to
+  /// customers, and a failed delete must never block or hide a saved item.
+  Future<void> _removeShopPhotos(
+    DistributorGateway api,
+    Iterable<String> urls,
+  ) async {
+    for (final url in urls) {
+      try {
+        await api.deleteShopImage(
+          distributorId: widget.depot.id,
+          imageUrl: url,
+        );
+      } catch (_) {
+        // The storage policies still apply; nothing else to do here.
+      }
     }
   }
 
@@ -556,9 +693,11 @@ class _ShopDialogState extends State<_ShopDialog> {
     if (_uploading) return;
     final strings = widget.strings;
     setState(() => _photoError = null);
+    final source = await chooseShopPhotoSource(context, strings);
+    if (source == null || !mounted) return;
     Uint8List? bytes;
     try {
-      bytes = await (widget.pickImage ?? pickShopItemPhoto)();
+      bytes = await (widget.pickImage ?? pickShopItemPhoto)(source);
     } catch (_) {
       if (mounted) setState(() => _photoError = strings.photoUnsupported);
       return;

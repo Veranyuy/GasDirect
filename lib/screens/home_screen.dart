@@ -13,7 +13,7 @@ import '../widgets/market_ui.dart';
 import '../widgets/gas_depletion_card.dart';
 import '../widgets/language_toggle.dart';
 import '../widgets/map_backdrop.dart';
-import '../widgets/shop_item_image.dart';
+import '../widgets/shop_item_photo_sheet.dart';
 import 'checkout_screen.dart';
 import 'distributor_screen.dart';
 import '../models/shop_item.dart';
@@ -872,7 +872,7 @@ class _ShopShelfCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ShopItemImage(item: item, size: 38, radius: 9),
+                ShopItemPhotoButton(item: item, size: 38, radius: 9),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
