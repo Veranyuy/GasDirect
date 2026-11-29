@@ -44,6 +44,10 @@ class ShopItemImage extends StatelessWidget {
                 key: ValueKey('shop-image-${item.id}'),
                 width: size,
                 height: size,
+                // Decode at up to 3x the tile, so a 12 MP phone photo stays
+                // crisp on high-density screens without holding the full
+                // bitmap in memory.
+                cacheWidth: (size * 3).round(),
                 fit: BoxFit.cover,
                 loadingBuilder: (context, child, progress) =>
                     progress == null ? child : _fallback(),

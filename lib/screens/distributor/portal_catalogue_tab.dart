@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,12 +14,31 @@ import '../../utils/format.dart';
 import '../../widgets/market_ui.dart';
 import '../../widgets/shop_item_image.dart';
 
+/// Bytes of a photo chosen for a shop item; null when the picker is dismissed.
+typedef ShopItemPhotoPicker = Future<Uint8List?> Function();
+
+/// Gallery-only picker that downscales and re-encodes a phone photo, so a
+/// 12 MP JPEG leaves the device at a few hundred KB instead of several MB.
+/// Works on Flutter Web (canvas resize) and on mobile through `image_picker`.
+Future<Uint8List?> pickShopItemPhoto() async {
+  final file = await ImagePicker().pickImage(
+    source: ImageSource.gallery,
+    maxWidth: 1600,
+    maxHeight: 1600,
+    imageQuality: 82,
+  );
+  return file?.readAsBytes();
+}
+
 /// The depot's own catalogue: cylinder refill prices and shop items with
 /// photos and stock. Every write is scoped to this distributor.
 class PortalCatalogueTab extends StatefulWidget {
-  const PortalCatalogueTab({super.key, required this.depot});
+  const PortalCatalogueTab({super.key, required this.depot, this.pickImage});
 
   final Distributor depot;
+
+  /// Defaults to [pickShopItemPhoto]; tests inject a fake.
+  final ShopItemPhotoPicker? pickImage;
 
   @override
   State<PortalCatalogueTab> createState() => _PortalCatalogueTabState();
@@ -89,8 +110,10 @@ class _PortalCatalogueTabState extends State<PortalCatalogueTab> {
       builder: (_) => _ShopDialog(
         item: item,
         strings: _strings,
+        pickImage: widget.pickImage,
         upload: (bytes, name) =>
             GazScope.of(context).distributorApi.uploadShopImage(
+                  distributorId: widget.depot.id,
                   bytes: bytes,
                   fileName: name,
                 ),
@@ -489,10 +512,12 @@ class _ShopDialog extends StatefulWidget {
     required this.strings,
     required this.upload,
     this.item,
+    this.pickImage,
   });
 
   final MarketStrings strings;
   final ShopItem? item;
+  final ShopItemPhotoPicker? pickImage;
   final Future<String> Function(Uint8List bytes, String fileName) upload;
 
   @override
@@ -510,15 +535,13 @@ class _ShopDialogState extends State<_ShopDialog> {
       TextEditingController(text: '${widget.item?.stockQty ?? 10}');
   late String _category = widget.item?.category ?? 'accessories';
   late bool _available = widget.item?.isAvailable ?? true;
-  String? _imageUrl;
+
+  /// Empty means "no photo": a saved new item stores null, and saving an
+  /// edit clears the old URL.
+  late String _imageUrl = widget.item?.imageUrl ?? '';
   bool _uploading = false;
   String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _imageUrl = widget.item?.imageUrl;
-  }
+  String? _photoError;
 
   @override
   void dispose() {
@@ -530,27 +553,42 @@ class _ShopDialogState extends State<_ShopDialog> {
   }
 
   Future<void> _pickPhoto() async {
+    if (_uploading) return;
     final strings = widget.strings;
+    setState(() => _photoError = null);
+    Uint8List? bytes;
+    try {
+      bytes = await (widget.pickImage ?? pickShopItemPhoto)();
+    } catch (_) {
+      if (mounted) setState(() => _photoError = strings.photoUnsupported);
+      return;
+    }
+    if (bytes == null || !mounted) return;
+    if (bytes.isEmpty) {
+      setState(() => _photoError = strings.photoUnsupported);
+      return;
+    }
+    if (bytes.length > kShopImageMaxBytes) {
+      setState(() => _photoError = strings.photoTooLarge);
+      return;
+    }
     setState(() => _uploading = true);
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1200,
-        imageQuality: 85,
+      final url = await widget.upload(
+        bytes,
+        'shop-item.${shopImageExtension(shopImageContentType(bytes))}',
       );
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (bytes.length > 5 * 1024 * 1024) {
-        setState(() => _error = strings.saveFailed);
-        return;
-      }
-      final url = await widget.upload(bytes, picked.name);
       if (!mounted) return;
-      setState(() => _imageUrl = url);
+      setState(() {
+        _imageUrl = url;
+        _uploading = false;
+      });
     } catch (_) {
-      if (mounted) setState(() => _error = strings.saveFailed);
-    } finally {
-      if (mounted) setState(() => _uploading = false);
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _photoError = strings.photoUploadFailed;
+      });
     }
   }
 
@@ -592,6 +630,15 @@ class _ShopDialogState extends State<_ShopDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            _ShopPhotoCard(
+              imageUrl: _imageUrl,
+              uploading: _uploading,
+              strings: strings,
+              onPick: _pickPhoto,
+              onRemove: () => setState(() => _imageUrl = ''),
+              error: _photoError,
+            ),
+            const SizedBox(height: 12),
             _Field(
               controller: _nameEn,
               label: strings.itemNameEn,
@@ -638,49 +685,6 @@ class _ShopDialogState extends State<_ShopDialog> {
               numeric: true,
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(9),
-                    child: _imageUrl == null || _imageUrl!.isEmpty
-                        ? Container(
-                            color: AppColors.canvas,
-                            child: const Icon(
-                              Icons.image_outlined,
-                              size: 18,
-                              color: AppColors.inkFaint,
-                            ),
-                          )
-                        : Image.network(
-                            _imageUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Container(
-                              color: AppColors.canvas,
-                              child: const Icon(
-                                Icons.image_outlined,
-                                size: 18,
-                                color: AppColors.inkFaint,
-                              ),
-                            ),
-                          ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton(
-                    key: const ValueKey('shop-pick-photo'),
-                    onPressed: _uploading ? null : _pickPhoto,
-                    child: Text(
-                      _uploading ? strings.uploadingPhoto : strings.choosePhoto,
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                  ),
-                ),
-              ],
-            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: _available,
@@ -723,6 +727,253 @@ class _ShopDialogState extends State<_ShopDialog> {
       ],
     );
   }
+}
+
+/// The product photo picker at the top of the shop item form: a dashed
+/// dropzone until a photo exists, then the photo with replace and remove.
+class _ShopPhotoCard extends StatelessWidget {
+  const _ShopPhotoCard({
+    required this.imageUrl,
+    required this.uploading,
+    required this.strings,
+    required this.onPick,
+    required this.onRemove,
+    this.error,
+  });
+
+  final String imageUrl;
+  final bool uploading;
+  final MarketStrings strings;
+  final VoidCallback onPick;
+  final VoidCallback onRemove;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasPhoto = imageUrl.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          strings.productPhoto,
+          style: AppText.label.copyWith(fontSize: 11),
+        ),
+        const SizedBox(height: 6),
+        GestureDetector(
+          key: const ValueKey('shop-photo-card'),
+          onTap: uploading ? null : onPick,
+          child: SizedBox(
+            height: 148,
+            child: hasPhoto
+                ? _PhotoPreview(url: imageUrl)
+                : _Dropzone(strings: strings, uploading: uploading),
+          ),
+        ),
+        if (uploading) ...[
+          const SizedBox(height: 8),
+          const LinearProgressIndicator(
+            key: ValueKey('shop-photo-progress'),
+            minHeight: 3,
+            color: AppColors.flame,
+            backgroundColor: AppColors.flameSoft,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            strings.uploadingPhoto,
+            style: AppText.label.copyWith(fontSize: 10.5),
+          ),
+        ] else if (hasPhoto) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('shop-photo-replace'),
+                  onPressed: onPick,
+                  icon: const Icon(
+                    Icons.add_photo_alternate_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    strings.changePhoto,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    textStyle: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              TextButton(
+                key: const ValueKey('shop-photo-remove'),
+                onPressed: onRemove,
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFFA32424),
+                  textStyle: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: Text(strings.removePhoto),
+              ),
+            ],
+          ),
+        ],
+        if (error != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            error!,
+            key: const ValueKey('shop-photo-error'),
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFFB3261E),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _PhotoPreview extends StatelessWidget {
+  const _PhotoPreview({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Image.network(
+        url,
+        key: const ValueKey('shop-photo-preview'),
+        // No explicit width: the dialog measures intrinsic widths, and an
+        // infinite one fails that pass. The card's SizedBox is tight already.
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, progress) => progress == null
+            ? child
+            : Container(
+                color: AppColors.canvas,
+                alignment: Alignment.center,
+                child: const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.flame,
+                  ),
+                ),
+              ),
+        errorBuilder: (_, _, _) => Container(
+          color: AppColors.canvas,
+          alignment: Alignment.center,
+          child: const Icon(
+            Icons.broken_image_outlined,
+            size: 26,
+            color: AppColors.inkFaint,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Dropzone extends StatelessWidget {
+  const _Dropzone({required this.strings, required this.uploading});
+
+  final MarketStrings strings;
+  final bool uploading;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _DashedBorderPainter(color: AppColors.line),
+      child: Container(
+        key: const ValueKey('shop-photo-dropzone'),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: const BoxDecoration(
+                color: AppColors.flameSoft,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.add_a_photo_outlined,
+                size: 20,
+                color: AppColors.flame,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              uploading ? strings.uploadingPhoto : strings.tapToUploadPhoto,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              strings.photoHint,
+              textAlign: TextAlign.center,
+              style: AppText.label.copyWith(fontSize: 10.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Rounded dashed outline for the empty photo dropzone. One flat Paint and a
+/// finite loop, so it never animates and tests can settle.
+class _DashedBorderPainter extends CustomPainter {
+  const _DashedBorderPainter({required this.color});
+
+  final Color color;
+
+  static const double _radius = 14;
+  static const double _dash = 6;
+  static const double _gap = 4;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Offset.zero & size,
+          const Radius.circular(_radius),
+        ),
+      );
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = math.min(distance + _dash, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance = next + _gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _Field extends StatelessWidget {

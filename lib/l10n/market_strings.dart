@@ -219,6 +219,25 @@ class MarketStrings {
   String get photoUrl => _s('Photo', 'Photo');
   String get choosePhoto => _s('Choose photo', 'Choisir une photo');
   String get uploadingPhoto => _s('Uploading…', 'Envoi…');
+  String get productPhoto => _s('Product photo', 'Photo du produit');
+  String get tapToUploadPhoto =>
+      _s('Tap to upload tool/part photo', 'Touchez pour ajouter une photo');
+  String get photoHint =>
+      _s('JPG, PNG or WebP · up to 5 MB', 'JPG, PNG ou WebP · 5 Mo max');
+  String get changePhoto => _s('Replace photo', 'Remplacer la photo');
+  String get removePhoto => _s('Remove', 'Retirer');
+  String get photoUnsupported => _s(
+        'Choose a JPG, PNG or WebP image.',
+        'Choisissez une image JPG, PNG ou WebP.',
+      );
+  String get photoTooLarge => _s(
+        'That photo is over 5 MB. Choose a smaller one.',
+        'Cette photo dépasse 5 Mo. Choisissez-en une plus légère.',
+      );
+  String get photoUploadFailed => _s(
+        'Photo upload failed. Check your connection and try again.',
+        'Envoi de la photo impossible. Vérifiez votre connexion et réessayez.',
+      );
   String get noShopItems => _s(
         'No shop item yet. Add accessories or household extras.',
         'Aucun article. Ajoutez des accessoires ou extras.',

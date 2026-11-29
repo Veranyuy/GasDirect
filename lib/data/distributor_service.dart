@@ -112,9 +112,12 @@ abstract class DistributorGateway {
     int sortOrder = 0,
   });
 
+  /// Uploads one product photo to `shop-images/<distributorId>/…` and returns
+  /// its public URL. Storage policies accept the depot's own folder only.
   Future<String> uploadShopImage({
+    required String distributorId,
     required Uint8List bytes,
-    required String fileName,
+    String fileName = '',
   });
 
   Future<DeliveryZone> saveZone({
@@ -463,22 +466,40 @@ class SupabaseDistributorGateway implements DistributorGateway {
 
   @override
   Future<String> uploadShopImage({
+    required String distributorId,
     required Uint8List bytes,
-    required String fileName,
+    String fileName = '',
   }) async {
+    final folder = distributorId.trim();
+    if (folder.isEmpty) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    if (bytes.isEmpty || bytes.length > kShopImageMaxBytes) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
     final storage = _client.storage.from(kShopImagesBucket);
-    final safe = fileName.trim().isEmpty
-        ? 'shop-item.jpg'
-        : fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9.]+'), '-');
-    final path = '${DateTime.now().millisecondsSinceEpoch}-$safe';
+    final contentType = shopImageContentType(bytes);
+    final rawName = fileName.trim();
+    final dot = rawName.lastIndexOf('.');
+    final stem = dot > 0 ? rawName.substring(0, dot) : rawName;
+    final cleaned = stem
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final slug = cleaned.isEmpty
+        ? 'shop-item'
+        : (cleaned.length > 40 ? cleaned.substring(0, 40) : cleaned);
+    // `<distributor_id>/…` is the path the bucket policies check: a depot may
+    // only write inside the folder of the approved depot it owns.
+    final path =
+        '$folder/${DateTime.now().millisecondsSinceEpoch}-$slug.'
+        '${shopImageExtension(contentType)}';
     try {
       await storage.uploadBinary(
         path,
         bytes,
         fileOptions: FileOptions(
-          contentType: fileName.toLowerCase().endsWith('.png')
-              ? 'image/png'
-              : 'image/jpeg',
+          contentType: contentType,
           cacheControl: '3600',
           upsert: false,
         ),
@@ -807,8 +828,9 @@ class UnavailableDistributorGateway implements DistributorGateway {
 
   @override
   Future<String> uploadShopImage({
+    required String distributorId,
     required Uint8List bytes,
-    required String fileName,
+    String fileName = '',
   }) async =>
       _offline();
 
@@ -1177,9 +1199,10 @@ class MockDistributorGateway implements DistributorGateway {
       stockQty: stockQty,
       isAvailable: isAvailable,
       sortOrder: sortOrder == 0 ? (existing?.sortOrder ?? 0) : sortOrder,
-      imageUrl: imageUrl?.trim().isEmpty ?? true
+      // A null URL leaves the stored photo alone; an empty one removes it.
+      imageUrl: imageUrl == null
           ? existing?.imageUrl
-          : imageUrl!.trim(),
+          : (imageUrl.trim().isEmpty ? null : imageUrl.trim()),
       distributorId: distributorId,
     );
     if (index >= 0) {
@@ -1192,17 +1215,17 @@ class MockDistributorGateway implements DistributorGateway {
 
   @override
   Future<String> uploadShopImage({
+    required String distributorId,
     required Uint8List bytes,
-    required String fileName,
+    String fileName = '',
   }) async {
-    if (_myApproved == null) {
-      throw const DistributorException(DistributorFailure.forbidden);
-    }
-    if (bytes.isEmpty) {
+    final depot = _requireApprovedOwn(distributorId);
+    if (bytes.isEmpty || bytes.length > kShopImageMaxBytes) {
       throw const DistributorException(DistributorFailure.unavailable);
     }
+    final extension = shopImageExtension(shopImageContentType(bytes));
     return 'https://mock.supabase.co/storage/v1/object/public/'
-        '$kShopImagesBucket/${_seq++}-$fileName';
+        '$kShopImagesBucket/${depot.id}/${_seq++}-shop-item.$extension';
   }
 
   @override

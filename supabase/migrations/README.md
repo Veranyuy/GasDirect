@@ -39,6 +39,7 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261128213000 | delivery-zone uniqueness moves to `(distributor_id, neighborhood)`, so two depots in one city can each price the same neighbourhood |
 | 20261128214500 | `orders_guard_rider_writes` exempts the depot that owns an order, so the Distributor Portal can assign its own riders (the guard had silently reverted them) |
 | 20261129090000 | nationwide cities: the riders' Buea/Limbe check and the distributors' four-city check are replaced by a "city must not be blank" rule, so depots, riders, zones and orders can live in any Cameroonian town |
+| 20261129100243 | vendor shop photos: writing to `shop-images` is tied to the path, so an approved depot may insert/update/delete only under `<its distributor_id>/` (admins anywhere); reads stay public and the bucket keeps the image-only 5 MB rules |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
 `bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the
