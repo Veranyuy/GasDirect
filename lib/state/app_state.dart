@@ -179,7 +179,9 @@ class AppState extends ChangeNotifier {
 
   List<T> _scoped<T>(List<T> all, String Function(T) depotOf) {
     final id = selectedDistributor?.id;
-    if (id == null) return all;
+    // A city without an active depot has an empty storefront; returning the
+    // nationwide rows is what let Bamenda sell Limbe's cylinders.
+    if (id == null) return _marketLoaded ? const [] : all;
     final scoped = [
       for (final row in all)
         if (depotOf(row) == id) row,
@@ -390,6 +392,10 @@ class AppState extends ChangeNotifier {
   Distributor? _myDistributor;
   bool _distributorLoaded = false;
 
+  /// True once the approved depot list has loaded, which is when the
+  /// storefront can be scoped to the selected city.
+  bool _marketLoaded = false;
+
   /// The gateway the distributor portal and the platform console call.
   DistributorGateway get distributorApi => _market;
 
@@ -422,6 +428,15 @@ class AppState extends ChangeNotifier {
     return list.isEmpty ? null : list.first;
   }
 
+  /// True when the browsing depot is in the selected city and already prices a
+  /// delivery there. Swap Refill and checkout stay closed otherwise.
+  bool get canOrderHere {
+    if (!_marketLoaded) return true;
+    final depot = selectedDistributor;
+    if (depot == null || depot.city != _selectedCity) return false;
+    return zones.isNotEmpty;
+  }
+
   /// The signed-in account's own depot, whatever its approval status.
   Distributor? get myDistributor => _myDistributor;
 
@@ -450,6 +465,7 @@ class AppState extends ChangeNotifier {
   Future<void> loadMarketplace() async {
     try {
       _allDistributors = await _bounded(_market.approved());
+      _marketLoaded = true;
       final chosen = selectedDistributor;
       _selectedDistributorId = chosen?.id;
       _syncZoneToDistributor();
@@ -470,6 +486,9 @@ class AppState extends ChangeNotifier {
     // Extras belong to a depot in the old city and cannot be checked out here.
     _cart.clear();
     _accessoriesOnly = false;
+    // A gate, pin and landmark belong to the city they were dropped in;
+    // carrying them over would bill the new city with the old one's zone.
+    _clearLocation();
     _selectedDistributorId = selectedDistributor?.id;
     _syncZoneToDistributor();
     notifyListeners();
@@ -493,6 +512,7 @@ class AppState extends ChangeNotifier {
       _cart.clear();
       _accessoriesOnly = false;
     }
+    if (depot.city != _selectedCity) _clearLocation();
     _selectedCity = depot.city;
     _selectedDistributorId = depot.id;
     _selectedProductId = null;
@@ -515,6 +535,14 @@ class AppState extends ChangeNotifier {
     _zoneName = zone.name;
     _latitude = zone.latitude;
     _longitude = zone.longitude;
+  }
+
+  /// Drops the delivery details that belonged to the previous city.
+  void _clearLocation() {
+    _zoneName = '';
+    _landmark = '';
+    _latitude = 0;
+    _longitude = 0;
   }
 
   /// Approved depots in [city], for the rider application's depot picker.
@@ -694,14 +722,15 @@ class AppState extends ChangeNotifier {
       '${_latitude.toStringAsFixed(3)}, ${_longitude.toStringAsFixed(3)}';
 
   GasProduct get selectedProduct {
-    if (_products.isEmpty) {
+    final catalogue = products;
+    if (catalogue.isEmpty) {
       throw StateError('The gas catalogue is not loaded');
     }
-    return _products.firstWhere(
+    return catalogue.firstWhere(
         (product) => product.id == _selectedProductId,
-        orElse: () => _products.firstWhere(
+        orElse: () => catalogue.firstWhere(
           (product) => product.isLastOrdered,
-          orElse: () => _products.first,
+          orElse: () => catalogue.first,
         ),
     );
   }
@@ -709,11 +738,12 @@ class AppState extends ChangeNotifier {
   /// Resolves the zone for [zoneName], which may be a full label
   /// ("Mile 4, Limbe") or just the neighbourhood ("Mile 4").
   DeliveryZone get selectedZone {
-    if (_zones.isEmpty) {
+    final served = zones;
+    if (served.isEmpty) {
       throw StateError('Delivery zones are not loaded');
     }
     final label = _zoneName.trim().toLowerCase();
-    for (final zone in _zones) {
+    for (final zone in served) {
       final full = zone.name.toLowerCase();
       final neighborhood = full.split(',').first.trim();
       if (label == full ||
@@ -722,13 +752,13 @@ class AppState extends ChangeNotifier {
         return zone;
       }
     }
-    return _zones.first;
+    return served.first;
   }
 
   int get gasSubtotalFcfa =>
       _accessoriesOnly ? 0 : selectedProduct.priceFcfa * _quantity;
   int get subtotalFcfa => gasSubtotalFcfa + cartTotalFcfa;
-  int get deliveryFeeFcfa => selectedZone.feeFcfa;
+  int get deliveryFeeFcfa => zones.isEmpty ? 0 : selectedZone.feeFcfa;
   int get totalFcfa => subtotalFcfa + deliveryFeeFcfa;
 
   Order? orderById(String id) {
@@ -743,6 +773,9 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     await restoreSession();
     _selectedCity = await CityPrefs.load() ?? kDefaultCity;
+    // The gate is not stored with the city, so a launch in another town must
+    // not open on the launch city's pin.
+    if (_selectedCity != kDefaultCity) _clearLocation();
     _paymentPhone = await PaymentPrefs.load();
     _usageSurvey = await UsageSurveyStore.load();
     _usageSurveySkipped = await UsageSurveyStore.loadSkipped();
@@ -894,6 +927,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<Order> placeOrder() async {
+    // Nothing can be delivered when no depot in this city prices the address.
+    if (!canOrderHere) {
+      throw StateError('No depot in $_selectedCity delivers here yet');
+    }
     final draft = buildDraftOrder();
     final saved = await _repository.createOrder(draft).timeout(orderTimeout);
     _orders = [saved, ..._orders];

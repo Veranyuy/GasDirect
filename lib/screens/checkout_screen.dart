@@ -115,6 +115,29 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final state = GazScope.of(context);
     final t = state.t;
 
+    // No depot in this city prices the address: block the review instead of
+    // billing it with the previous city's delivery zone.
+    if (!state.canOrderHere ||
+        (!state.accessoriesOnly && state.products.isEmpty)) {
+      return Scaffold(
+        backgroundColor: AppColors.canvas,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              GazTopBar(title: t.orderReview),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  children: const [_CheckoutUnavailable()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.canvas,
       body: SafeArea(
@@ -268,6 +291,47 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Shown when the selected city has no depot that can deliver the order.
+class _CheckoutUnavailable extends StatelessWidget {
+  const _CheckoutUnavailable();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GazScope.of(context).t;
+    return Container(
+      key: const ValueKey('checkout-unavailable'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.storefront_outlined,
+            size: 30,
+            color: AppColors.inkMuted,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t.checkoutUnavailableTitle,
+            textAlign: TextAlign.center,
+            style: AppText.cardTitle,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            t.checkoutUnavailableBody,
+            textAlign: TextAlign.center,
+            style: AppText.label.copyWith(height: 1.4),
+          ),
+        ],
       ),
     );
   }

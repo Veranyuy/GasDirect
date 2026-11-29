@@ -148,14 +148,27 @@ class _HomeScreenState extends State<HomeScreen> {
           _MarketShelf(onOpen: _openDepot),
           const SizedBox(height: 18),
           if (state.products.isEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _CatalogueUnavailable(
-                busy: state.isLoading,
-                onRetry: state.load,
+            // A failed fetch is a connection problem; a depot that has not
+            // published prices is not, and gets its own message.
+            if (state.isLoading || state.isOffline)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _CatalogueUnavailable(
+                  busy: state.isLoading,
+                  onRetry: state.load,
+                ),
+              )
+            else if (state.distributors.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: _CatalogueEmpty(),
               ),
-            ),
-            const SizedBox(height: 22),
+            // A city with no depot at all is already explained by the shelf
+            // above, so it adds no second empty card here.
+            if (state.isLoading ||
+                state.isOffline ||
+                state.distributors.isNotEmpty)
+              const SizedBox(height: 22),
           ] else ...[
             // Only opted-in customers get a card here. A skipped survey leaves
             // no top slot at all, so the cylinders lead the page.
@@ -187,7 +200,9 @@ class _HomeScreenState extends State<HomeScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: _QuickActionsCard(
-              zoneName: state.zoneName,
+              zoneName: state.zoneName.isEmpty
+                  ? state.t.noDeliveryZone
+                  : state.zoneName,
               controller: _landmarkController,
               focusNode: _landmarkFocus,
               onOpenMap: _openSmartPin,
@@ -504,6 +519,47 @@ class _CatalogueUnavailable extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// An approved depot that has not published cylinder prices yet.
+class _CatalogueEmpty extends StatelessWidget {
+  const _CatalogueEmpty();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GazScope.of(context).t;
+    return Container(
+      key: const ValueKey('catalogue-empty'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.inventory_2_outlined,
+            size: 30,
+            color: AppColors.inkMuted,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t.catalogueEmptyTitle,
+            textAlign: TextAlign.center,
+            style: AppText.cardTitle,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            t.catalogueEmptyBody,
+            textAlign: TextAlign.center,
+            style: AppText.label.copyWith(height: 1.4),
+          ),
         ],
       ),
     );

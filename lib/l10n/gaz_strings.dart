@@ -62,6 +62,22 @@ class GazStrings {
         'We couldn’t load prices and cylinders. Check your connection and try again.',
         'Impossible de charger les prix et les bouteilles. Vérifiez votre connexion et réessayez.',
       );
+  /// An approved depot that has not published prices yet — not a network
+  /// fault, so it must not borrow the connection-error copy above.
+  String get catalogueEmptyTitle =>
+      _s('No prices yet', 'Aucun prix pour l’instant');
+  String get catalogueEmptyBody => _s(
+        'This depot hasn’t published its cylinder prices yet. Check back soon or pick another depot.',
+        'Ce dépôt n’a pas encore publié ses prix de bouteilles. Revenez bientôt ou choisissez un autre dépôt.',
+      );
+  String get noDeliveryZone =>
+      _s('Set your delivery area', 'Choisissez votre zone de livraison');
+  String get checkoutUnavailableTitle =>
+      _s('No depot here yet', 'Aucun dépôt ici pour l’instant');
+  String get checkoutUnavailableBody => _s(
+        'No depot in this city serves your delivery area, so there is nothing to order yet. Choose a city with an active depot to order cylinders and extras.',
+        'Aucun dépôt de cette ville ne dessert votre zone, il n’y a donc rien à commander pour l’instant. Choisissez une ville avec un dépôt actif pour commander des bouteilles et des extras.',
+      );
   String get dispatchLoadFailed => _s(
         'Could not load orders — check your connection',
         'Impossible de charger les commandes — vérifiez votre connexion',

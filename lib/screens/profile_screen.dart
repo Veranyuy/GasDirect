@@ -200,18 +200,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Text(t.defaultPin, style: AppText.label),
                 const SizedBox(height: 4),
                 Text(
-                  state.landmark,
+                  state.landmark.isEmpty ? t.noDeliveryZone : state.landmark,
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '${state.zoneName} · ${state.coordinatesLabel}',
-                  style: AppText.label,
-                ),
+                if (state.zoneName.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '${state.zoneName} · ${state.coordinatesLabel}',
+                    style: AppText.label,
+                  ),
+                ],
               ],
             ),
           ),
