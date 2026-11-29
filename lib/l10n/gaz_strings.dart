@@ -453,6 +453,26 @@ class GazStrings {
         'Aucune commande — votre premier remplissage est à un clic.',
       );
   String get trackOrder => _s('Track order', 'Suivre la commande');
+  String get cancelOrder => _s('Cancel order', 'Annuler la commande');
+  String get cancelOrderTitle =>
+      _s('Cancel this order?', 'Annuler cette commande ?');
+  String get cancelOrderBody => _s(
+        'The depot has not started the delivery. Items reserved for it go '
+            'back on the shelf.',
+        'Le dépôt n’a pas encore commencé la livraison. Les articles réservés '
+            'retournent en stock.',
+      );
+  String get cancelOrderKeep => _s('Keep order', 'Garder la commande');
+  String get cancelOrderConfirm => _s('Cancel order', 'Annuler');
+  String get cancelOrderDone => _s('Order cancelled.', 'Commande annulée.');
+  String get cancelOrderTooLate => _s(
+        'The depot already started this delivery, so it can no longer be cancelled.',
+        'Le dépôt a déjà commencé cette livraison : elle ne peut plus être annulée.',
+      );
+  String get cancelOrderFailed => _s(
+        'Could not cancel the order. Check your connection and try again.',
+        'Impossible d’annuler la commande. Vérifiez votre connexion et réessayez.',
+      );
   String get recoverOrder =>
       _s('Recover an order', 'Retrouver une commande');
   String get recoverShort => _s('Recover', 'Retrouver');

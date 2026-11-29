@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Accepts any valid pair, so the portal opens as a signed-in depot owner
 /// without a Supabase session.
-class _OwnerAuth implements AuthGateway {
+class _OwnerAuth extends AuthGateway {
   String? signedIn;
 
   @override

@@ -15,7 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// A server that answers with a real catalogue so the cache has something to
 /// persist; it is intentionally not wired to demo mode.
-class _SnapshotRepo implements GasRepository {
+class _SnapshotRepo extends GasRepository {
   _SnapshotRepo(this.orders);
 
   final List<Order> orders;

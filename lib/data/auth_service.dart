@@ -54,6 +54,8 @@ class AccountProfile {
 
 /// Account boundary for customers. Guests never touch it.
 abstract class AuthGateway {
+  const AuthGateway();
+
   /// Throws [AuthFailureException] when the pair is refused.
   Future<AuthAccount> signIn({
     required String email,
@@ -77,13 +79,44 @@ abstract class AuthGateway {
   /// Stores the marketplace city on the account, so a second phone opens the
   /// same city. Gateways without profile access simply keep the local choice.
   Future<void> savePreferredCity(String city) async {}
+
+  /// Emails a reset link. [redirectTo] is where the link returns (the web
+  /// build's own URL). Gateways without email cannot honour it.
+  Future<void> sendPasswordReset(String email, {String? redirectTo}) async {}
+
+  /// Emits when a recovery link has signed the account in and a new password
+  /// must be chosen. Empty for gateways that cannot receive deep links.
+  Stream<void> get passwordRecovery => const Stream<void>.empty();
+
+  /// Replaces the password of the session the recovery link opened.
+  Future<void> updatePassword(String newPassword) async {}
+
+  /// Email of the account the recovery link signed in, or null.
+  Future<String?> sessionEmail() async => null;
+
+  /// True when a recovery link opened the app before a screen was listening.
+  /// Reading it clears the flag; gateways without deep links answer false.
+  bool takePendingRecovery() => false;
 }
 
 class SupabaseAuthGateway implements AuthGateway {
   SupabaseAuthGateway({SupabaseClient? client})
-      : _client = client ?? Supabase.instance.client;
+      : _client = client ?? Supabase.instance.client {
+    // Listen immediately: the link that launched the app is exchanged as soon
+    // as Supabase.initialize completes, which can be before the first screen
+    // exists. [_RecoverySignal] holds that event until someone listens.
+    _client.auth.onAuthStateChange.listen(
+      (state) {
+        if (state.event == AuthChangeEvent.passwordRecovery) _recovery.mark();
+      },
+      onError: (Object error) =>
+          debugPrint('GazDirect: auth state stream failed ($error)'),
+    );
+  }
 
   final SupabaseClient _client;
+
+  final _RecoverySignal _recovery = _RecoverySignal();
 
   @override
   Future<AuthAccount> signIn({
@@ -172,6 +205,38 @@ class SupabaseAuthGateway implements AuthGateway {
     }
   }
 
+  @override
+  Stream<void> get passwordRecovery => _recovery.stream;
+
+  @override
+  bool takePendingRecovery() => _recovery.take();
+
+  @override
+  Future<void> sendPasswordReset(String email, {String? redirectTo}) async {
+    try {
+      await _client.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        redirectTo: redirectTo,
+      );
+    } catch (error) {
+      debugPrint('GazDirect: password reset email failed ($error)');
+      throw AuthFailureException(_map(error));
+    }
+  }
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    try {
+      await _client.auth.updateUser(UserAttributes(password: newPassword));
+    } catch (error) {
+      debugPrint('GazDirect: password update failed ($error)');
+      throw AuthFailureException(_map(error));
+    }
+  }
+
+  @override
+  Future<String?> sessionEmail() async => _client.auth.currentUser?.email;
+
   static AuthFailure _map(Object error) {
     if (error is AuthFailureException) return error.failure;
     if (error is TimeoutException || error is SocketException) {
@@ -205,9 +270,50 @@ class SupabaseAuthGateway implements AuthGateway {
   }
 }
 
+/// Scheme the app answers on (registered in `AndroidManifest.xml` and
+/// `Info.plist`), and the exact redirect both phone platforms ask Supabase
+/// for. The same URL must be on the project's redirect allow list.
+const String kRecoveryUrlScheme = 'com.gazdirect.gazdirect';
+const String kMobilePasswordResetRedirect =
+    '$kRecoveryUrlScheme://reset-password';
+
+/// Where a reset email should return: the running web build in a browser,
+/// the app's own scheme on phones. Desktop builds leave it to the Site URL.
+String? passwordResetRedirect() {
+  if (kIsWeb) return Uri.base.removeFragment().toString();
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    return kMobilePasswordResetRedirect;
+  }
+  return null;
+}
+
+/// Keeps a recovery event that arrives before the app listens, so the link
+/// that launched the app still opens the set-password screen.
+class _RecoverySignal {
+  final StreamController<void> _events = StreamController<void>.broadcast();
+  bool _unheard = false;
+
+  Stream<void> get stream => _events.stream;
+
+  void mark() {
+    if (_events.hasListener) {
+      _events.add(null);
+    } else {
+      _unheard = true;
+    }
+  }
+
+  bool take() {
+    if (!_unheard) return false;
+    _unheard = false;
+    return true;
+  }
+}
+
 /// Used when Supabase never initialised: accounts stay closed, guests still
 /// order.
-class OfflineAuthGateway implements AuthGateway {
+class OfflineAuthGateway extends AuthGateway {
   const OfflineAuthGateway();
 
   @override

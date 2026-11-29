@@ -46,6 +46,9 @@ class _SplashScreenState extends State<SplashScreen> {
   /// account screen, and everyone else goes straight home.
   Future<void> _openNext() async {
     if (_navigated || !mounted) return;
+    // A recovery link can put the set-password screen on top while the splash
+    // is still up; do not replace it with the launch route.
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
     _navigated = true;
     _timer?.cancel();
     GazScope.of(context).load();

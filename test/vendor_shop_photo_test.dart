@@ -22,7 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Accepts any valid pair, so the portal opens as a signed-in depot owner
 /// without a Supabase session.
-class _OwnerAuth implements AuthGateway {
+class _OwnerAuth extends AuthGateway {
   String? signedIn;
 
   @override
@@ -111,7 +111,7 @@ Future<void> _pickGallery(WidgetTester tester) async {
 }
 
 /// Serves one photo item and one photo-less item to the customer storefront.
-class _ShopRepository implements GasRepository {
+class _ShopRepository extends GasRepository {
   const _ShopRepository();
 
   @override

@@ -26,6 +26,24 @@ broadcast intentionally omits the rider's phone. Live rider GPS is published on
 `rider:<uuid>` only while that rider has an order that is not delivered or
 cancelled.
 
+## Password reset links
+
+Recovery emails return to a scheme the app owns:
+`com.gazdirect.gazdirect://reset-password` (constant
+`kMobilePasswordResetRedirect` in `lib/data/auth_service.dart`, registered in
+`android/app/src/main/AndroidManifest.xml` and `ios/Runner/Info.plist`). The
+web build keeps returning to its own URL.
+
+Supabase drops a redirect that is not allow-listed and falls back to the Site
+URL, which would open the browser instead of the app. Add both under
+**Authentication → URL Configuration → Redirect URLs**:
+
+- `com.gazdirect.gazdirect://reset-password` — Android and iOS
+- `https://veranyuy.github.io/GasDirect/` — web
+
+Keep the Site URL on the web build; the app sends its own redirect with every
+reset request.
+
 ## Environment
 
 | Value | Where |

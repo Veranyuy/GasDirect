@@ -111,6 +111,16 @@ class SupabaseGasRepository implements GasRepository {
   }
 
   @override
+  Future<void> cancelOrder(String orderId) async {
+    // Ownership and the pre-dispatch window are checked server-side; the RPC
+    // returns an error code the UI turns into a message.
+    await _client.rpc(
+      'cancel_order',
+      params: {'p_order_id': orderId},
+    );
+  }
+
+  @override
   Future<Order> createOrder(Order draft) async {
     final neighborhood = draft.zoneName.replaceAll(' Zone', '').trim();
     // The chosen depot owns the city; the trigger re-derives both server-side,

@@ -101,6 +101,45 @@ class AuthStrings {
       _s('That email address looks incomplete.', 'Cette adresse e-mail semble incomplète.');
   String get passwordShort =>
       _s('Use at least 6 characters.', 'Utilisez au moins 6 caractères.');
+
+  // Password reset ----------------------------------------------------------
+  String get forgotPassword =>
+      _s('Forgot password?', 'Mot de passe oublié ?');
+  String get forgotPasswordTitle =>
+      _s('Reset your password', 'Réinitialisez votre mot de passe');
+  String get forgotPasswordBody => _s(
+        'Enter the email on your account and we will send a link to choose a '
+            'new password.',
+        'Entrez l’e-mail de votre compte et nous vous enverrons un lien pour '
+            'choisir un nouveau mot de passe.',
+      );
+  String get sendResetLink => _s('Send reset link', 'Envoyer le lien');
+  String get resetLinkSent => _s(
+        'Check your inbox for the reset link.',
+        'Consultez votre boîte mail pour le lien de réinitialisation.',
+      );
+  String get resetTitle =>
+      _s('Choose a new password', 'Choisissez un nouveau mot de passe');
+  String get resetBody => _s(
+        'Your reset link is valid. Pick a password you will remember.',
+        'Votre lien est valide. Choisissez un mot de passe dont vous vous '
+            'souviendrez.',
+      );
+  String get newPassword => _s('New password', 'Nouveau mot de passe');
+  String get confirmPassword =>
+      _s('Confirm password', 'Confirmez le mot de passe');
+  String get passwordsDontMatch => _s(
+        'The two passwords do not match.',
+        'Les deux mots de passe ne correspondent pas.',
+      );
+  String get savePassword =>
+      _s('Save new password', 'Enregistrer le mot de passe');
+  String get passwordUpdated => _s(
+        'Password updated. You are signed in.',
+        'Mot de passe mis à jour. Vous êtes connecté.',
+      );
+  String get continueToApp => _s('Continue', 'Continuer');
+  String get cancel => _s('Cancel', 'Annuler');
   String get errorGeneric => _s(
         'Something went wrong. Check your connection and try again.',
         'Une erreur est survenue. Vérifiez votre connexion et réessayez.',

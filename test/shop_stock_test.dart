@@ -20,7 +20,7 @@ const String _depotId = 'dep-limbe';
 
 /// Serves one extra whose stock the "server" owns. Placing an order takes the
 /// units off it, exactly as `orders_apply_stock` does in the database.
-class _StockRepository implements GasRepository {
+class _StockRepository extends GasRepository {
   _StockRepository({this.stock = 5, this.soldOutError});
 
   int stock;

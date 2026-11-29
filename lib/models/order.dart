@@ -143,6 +143,11 @@ class Order {
   /// carry no gas product and a quantity of 0.
   bool get hasGas => productId.isNotEmpty && quantity > 0;
 
+  /// The customer may still call the order off: the depot has not started the
+  /// delivery. Mirrors the window `cancel_order()` enforces server-side.
+  bool get customerCanCancel =>
+      status == OrderStatus.pending || status == OrderStatus.confirmed;
+
   int get gasSubtotalFcfa => unitPriceFcfa * quantity;
 
   int get accessoriesTotalFcfa =>

@@ -33,6 +33,25 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- Password-recovery emails come back through this scheme; app_links
+	     (inside supabase_flutter) handles the URL, so Flutter's own deep
+	     linker stays off. Must also be allowed in Supabase under
+	     Authentication > URL Configuration > Redirect URLs. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.gazdirect.gazdirect</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.gazdirect.gazdirect</string>
+			</array>
+		</dict>
+	</array>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

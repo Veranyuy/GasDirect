@@ -43,7 +43,7 @@ class _TestFeed implements OrderFeed {
 }
 
 /// In-memory catalog + orders, with the ability to swap the server snapshot.
-class _Repo implements GasRepository {
+class _Repo extends GasRepository {
   _Repo({List<Order> orders = const []}) : _orders = List.of(orders);
 
   List<Order> _orders;

@@ -42,7 +42,7 @@ Future<void> _pump(
 
 /// Serves only the car part, so the storefront's new category section and its
 /// photo path are exercised with the real screen.
-class _ShopRepository implements GasRepository {
+class _ShopRepository extends GasRepository {
   const _ShopRepository();
 
   @override

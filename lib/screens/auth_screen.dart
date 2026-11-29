@@ -5,6 +5,7 @@ import '../l10n/auth_strings.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
+import '../widgets/forgot_password_dialog.dart';
 import '../widgets/language_toggle.dart';
 import 'welcome_screen.dart';
 
@@ -136,6 +137,20 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     _openHome();
+  }
+
+  /// Emails a reset link, then says where to look for it.
+  Future<void> _forgotPassword() async {
+    final state = GazScope.of(context);
+    final t = AuthStrings(state.language);
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (_) => ForgotPasswordDialog(initialEmail: _email.text.trim()),
+    );
+    if (sent != true || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(t.resetLinkSent)));
   }
 
   void _openHome() {
@@ -292,6 +307,27 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                           ),
                         ),
+                        if (!signingUp) ...[
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              key: const ValueKey('auth-forgot-password'),
+                              onPressed: _busy ? null : _forgotPassword,
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.flame,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                minimumSize: const Size(0, 36),
+                                textStyle: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              child: Text(t.forgotPassword),
+                            ),
+                          ),
+                        ],
                         if (_error != null) ...[
                           const SizedBox(height: 12),
                           _ErrorBanner(message: _error!),

@@ -19,7 +19,7 @@ import 'package:gazdirect/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Repository whose reads can be delayed past the app's own timeout.
-class _Repo implements GasRepository {
+class _Repo extends GasRepository {
   _Repo({
     this.ordersDelay,
     this.orderDelay,

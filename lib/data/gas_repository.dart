@@ -8,6 +8,8 @@ import '../utils/payment_phone.dart';
 /// implementation (tables: gas_products, delivery_zones, riders, orders)
 /// without touching the screens.
 abstract class GasRepository {
+  const GasRepository();
+
   Future<List<GasProduct>> fetchProducts();
 
   Future<List<DeliveryZone>> fetchZones();
@@ -30,13 +32,17 @@ abstract class GasRepository {
   /// The customer confirms a phone-call delivery from the tracking screen.
   /// The database refuses it before `en_route`, so it cannot skip dispatch.
   Future<void> confirmDelivery(String orderId) async {}
+
+  /// Calls off an order the customer still owns. The database refuses once
+  /// dispatch has started and puts reserved stock back.
+  Future<void> cancelOrder(String orderId) async {}
 }
 
 /// Release fallback when Supabase could not be reached at startup.
 ///
 /// Every call fails, so [AppState] resolves into its offline state and shows
 /// the saved snapshot instead of demo products.
-class UnavailableGasRepository implements GasRepository {
+class UnavailableGasRepository extends GasRepository {
   const UnavailableGasRepository();
 
   Never _offline() => throw StateError('GazDirect is offline');
@@ -67,7 +73,7 @@ class UnavailableGasRepository implements GasRepository {
   Future<void> confirmDelivery(String orderId) async => _offline();
 }
 
-class MockGasRepository implements GasRepository {
+class MockGasRepository extends GasRepository {
   const MockGasRepository();
 
   @override

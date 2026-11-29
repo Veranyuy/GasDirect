@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -17,6 +18,7 @@ import 'data/payment_service.dart';
 import 'data/rider_service.dart';
 import 'data/supabase_gas_repository.dart';
 import 'screens/admin_sign_in_screen.dart';
+import 'screens/reset_password_screen.dart';
 import 'screens/splash_screen.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
@@ -124,8 +126,51 @@ class _GazDirectAppState extends State<GazDirectApp> {
   /// browser window instead of the phone-width frame.
   final ValueNotifier<bool> _fullWidthRoute = ValueNotifier<bool>(false);
 
+  /// Recovery links can arrive before the first frame; the key lets the app
+  /// push the set-password screen from outside the widget tree.
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  StreamSubscription<void>? _recoverySub;
+
+  /// True when a recovery link opened the app, so the set-password screen is
+  /// the launch screen instead of something the splash could replace.
+  bool _startWithReset = false;
+
+  /// One set-password screen at a time, however the link arrives.
+  bool _resetPasswordOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // A link that launched the app may already be exchanged by now.
+    _startWithReset = _state.takePendingRecovery();
+    if (_startWithReset) unawaited(_state.load());
+    // supabase_flutter exchanges a recovery link as soon as its client is
+    // ready, so listen here instead of waiting for a screen.
+    _recoverySub = _state.passwordRecovery.listen(
+      (_) => _openResetPassword(),
+      onError: (Object error) =>
+          debugPrint('GazDirect: recovery link failed ($error)'),
+    );
+  }
+
+  void _openResetPassword() {
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null || _resetPasswordOpen) return;
+    _resetPasswordOpen = true;
+    unawaited(
+      navigator
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => const ResetPasswordScreen(),
+            ),
+          )
+          .whenComplete(() => _resetPasswordOpen = false),
+    );
+  }
+
   @override
   void dispose() {
+    _recoverySub?.cancel();
     _state.dispose();
     super.dispose();
   }
@@ -138,7 +183,10 @@ class _GazDirectAppState extends State<GazDirectApp> {
         title: 'GazDirect',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
-        home: const SplashScreen(),
+        navigatorKey: _navigatorKey,
+        home: _startWithReset
+            ? const ResetPasswordScreen()
+            : const SplashScreen(),
         // Deep link for authorized staff; unknown paths keep the customer app.
         routes: {
           '/admin': (_) => const AdminSignInScreen(),

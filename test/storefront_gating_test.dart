@@ -15,7 +15,7 @@ import 'package:gazdirect/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A city whose only depot has not published any prices yet.
-class _EmptyCatalogueRepository implements GasRepository {
+class _EmptyCatalogueRepository extends GasRepository {
   const _EmptyCatalogueRepository();
 
   @override

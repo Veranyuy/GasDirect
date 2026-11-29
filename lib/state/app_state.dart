@@ -663,6 +663,28 @@ class AppState extends ChangeNotifier {
     return account;
   }
 
+  /// Recovery-link events, so the app can ask for a new password even when the
+  /// link opened a fresh session.
+  Stream<void> get passwordRecovery => _authGateway.passwordRecovery;
+
+  /// True when a recovery link opened the app before the first screen was
+  /// listening; reading it clears the flag.
+  bool takePendingRecovery() => _authGateway.takePendingRecovery();
+
+  /// Emails the reset link. Throws [AuthFailureException] when refused.
+  Future<void> requestPasswordReset(String email, {String? redirectTo}) =>
+      _bounded(_authGateway.sendPasswordReset(email, redirectTo: redirectTo));
+
+  /// Saves the new password, then remembers the account the link signed in so
+  /// the customer lands in the app as themselves.
+  Future<void> updatePassword(String password) async {
+    await _bounded(_authGateway.updatePassword(password));
+    final email = await _bounded(_authGateway.sessionEmail());
+    if (email != null && email.isNotEmpty) {
+      await _rememberAccount(AuthAccount(email: email));
+    }
+  }
+
   /// Guests keep ordering on the persistent `x-guest-id`; this only remembers
   /// that they chose the guest door.
   Future<void> continueAsGuest() async {
@@ -1206,6 +1228,30 @@ class AppState extends ChangeNotifier {
     if (!_demoMode) await _saveCache();
     notifyListeners();
     return true;
+  }
+
+  /// Customer calls off an order still waiting for dispatch.
+  ///
+  /// The database is the authority on the window and returns an error when the
+  /// depot already started; the local row flips immediately on success and the
+  /// shelf is re-read because cancelling releases the reserved stock.
+  Future<void> cancelOrder(Order order) async {
+    await _bounded(_repository.cancelOrder(order.id));
+    final index = _orders.indexWhere((row) => row.id == order.id);
+    if (index < 0) return;
+    final next = List.of(_orders);
+    next[index] = next[index].copyWith(
+      status: OrderStatus.cancelled,
+      rawStatus: OrderStatus.cancelled.id,
+    );
+    _orders = next;
+    if (_activeOrder?.id == order.id) {
+      _stopWatching();
+      _activeOrder = null;
+    }
+    if (!_demoMode) await _saveCache();
+    notifyListeners();
+    await refreshShopItems();
   }
 
   void _adoptActiveOrder() {

@@ -66,7 +66,7 @@ Order _extrasOrder() => Order(
       ],
     );
 
-class _RecoveryRepo implements GasRepository {
+class _RecoveryRepo extends GasRepository {
   _RecoveryRepo({this.order});
 
   final Order? order;

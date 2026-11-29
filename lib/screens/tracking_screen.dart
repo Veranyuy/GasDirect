@@ -12,6 +12,7 @@ import '../utils/payment_phone.dart';
 import '../utils/phone_call.dart';
 import '../utils/zone_coverage.dart';
 import '../widgets/gaz_top_bar.dart';
+import '../widgets/cancel_order_action.dart';
 import '../widgets/map_backdrop.dart';
 import '../widgets/payment_badge.dart';
 
@@ -74,6 +75,12 @@ class TrackingScreen extends StatelessWidget {
                 status: live.status,
                 label: t.statusLabel(live.status),
                 eta: t.etaForStatus(live.status),
+                // The map must keep its height, so the cancel action rides in
+                // the status card instead of taking a row of its own.
+                cancelKey: ValueKey('tracking-cancel-${live.id}'),
+                onCancel: live.customerCanCancel
+                    ? () => cancelCustomerOrder(context, live)
+                    : null,
               ),
             ),
             Padding(
@@ -327,11 +334,17 @@ class _StatusCard extends StatelessWidget {
     required this.status,
     required this.label,
     required this.eta,
+    this.onCancel,
+    this.cancelKey,
   });
 
   final OrderStatus status;
   final String label;
   final String eta;
+
+  /// Set while the customer may still call the order off.
+  final VoidCallback? onCancel;
+  final Key? cancelKey;
 
   @override
   Widget build(BuildContext context) {
@@ -403,11 +416,26 @@ class _StatusCard extends StatelessWidget {
               ],
             ),
           ),
-          Icon(
-            Icons.graphic_eq_rounded,
-            size: 18,
-            color: ink.withValues(alpha: 0.55),
-          ),
+          if (onCancel == null)
+            Icon(
+              Icons.graphic_eq_rounded,
+              size: 18,
+              color: ink.withValues(alpha: 0.55),
+            )
+          else
+            IconButton(
+              key: cancelKey,
+              onPressed: onCancel,
+              tooltip: GazScope.of(context).t.cancelOrder,
+              icon: const Icon(Icons.close_rounded, size: 18),
+              color: const Color(0xFFB42318),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(
+                width: 34,
+                height: 34,
+              ),
+            ),
         ],
       ),
     );

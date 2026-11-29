@@ -41,7 +41,7 @@ const Rider pendingRider = Rider(
   isOnline: false,
 );
 
-class _FakeAuth implements AuthGateway {
+class _FakeAuth extends AuthGateway {
   _FakeAuth({this.profile = AccountProfile.empty});
 
   /// What the account already has on file, as sign-up metadata would hold it.

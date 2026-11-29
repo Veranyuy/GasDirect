@@ -16,7 +16,7 @@ import 'package:gazdirect/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Accepts any valid form and reports the email it was given.
-class _FakeAuth implements AuthGateway {
+class _FakeAuth extends AuthGateway {
   _FakeAuth({this.failure});
 
   final AuthFailure? failure;

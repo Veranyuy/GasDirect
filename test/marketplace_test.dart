@@ -42,7 +42,7 @@ DistributorApplication _application({String city = 'Douala'}) =>
 
 /// Accepts any valid pair, so a test can reach the signed-in owner paths
 /// without a Supabase session.
-class _OwnerAuth implements AuthGateway {
+class _OwnerAuth extends AuthGateway {
   String? signedIn;
 
   @override
