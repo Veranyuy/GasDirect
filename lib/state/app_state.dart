@@ -951,6 +951,9 @@ class AppState extends ChangeNotifier {
     // The extras were bought with this order; start the next one empty.
     _cart.clear();
     _accessoriesOnly = false;
+    // `orders_apply_stock` has already taken these units off the shelf. Re-read
+    // the catalogue so the shop shows what is really left, not the launch copy.
+    if (saved.accessories.isNotEmpty) await refreshShopItems();
     if (_paymentPhone.isNotEmpty) {
       _paymentPhone = PaymentPhone.normalize(_paymentPhone);
       await PaymentPrefs.save(_paymentPhone);
@@ -1106,6 +1109,46 @@ class AppState extends ChangeNotifier {
     if (!_demoMode) await _saveCache();
     notifyListeners();
     return recovered;
+  }
+
+  /// Re-reads the extras catalogue so the shelf follows the units the stock
+  /// trigger took (order placed) or gave back (order cancelled).
+  ///
+  /// Best-effort: a failed refresh keeps the rows already on screen, and the
+  /// database still refuses to sell a unit twice.
+  Future<bool> refreshShopItems() async {
+    try {
+      final items = await _bounded(_repository.fetchShopItems());
+      if (items.isNotEmpty) _shopItems = items;
+      _pruneCartToStock();
+      if (!_demoMode) await _saveCache();
+      notifyListeners();
+      return true;
+    } catch (error) {
+      debugPrint('GazDirect: extras refresh failed ($error)');
+      return false;
+    }
+  }
+
+  /// Trims cart lines another customer's order emptied, and drops items the
+  /// depot hid, so checkout never asks for units the guard would refuse.
+  void _pruneCartToStock() {
+    final catalogue = {for (final item in _shopItems) item.id: item};
+    var changed = false;
+    for (final id in _cart.keys.toList()) {
+      final item = catalogue[id];
+      // Not in this snapshot: leave the line for the server to judge.
+      if (item == null) continue;
+      final left = item.isAvailable ? item.stockQty : 0;
+      if ((_cart[id] ?? 0) <= left) continue;
+      changed = true;
+      if (left <= 0) {
+        _cart.remove(id);
+      } else {
+        _cart[id] = left;
+      }
+    }
+    if (changed && _cart.isEmpty) _accessoriesOnly = false;
   }
 
   /// Re-reads the order snapshot after a missed realtime frame, a tab switch

@@ -92,11 +92,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       await Navigator.of(context).push(route);
     } catch (error) {
       debugPrint('GazDirect: order placement failed ($error)');
-      if (!mounted) return;
       // The stock trigger rejects the order when another customer bought the
-      // last unit first; say so instead of a generic failure.
+      // last unit first; say so instead of a generic failure, and re-read the
+      // shelf so the cart matches what the depot really has.
       final soldOut =
           error.toString().toLowerCase().contains('insufficient stock');
+      if (soldOut) await state.refreshShopItems();
+      if (!mounted) return;
       setState(
         () => _orderError = soldOut ? t.checkoutOutOfStock : t.checkoutFailed,
       );

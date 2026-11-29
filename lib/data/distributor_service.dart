@@ -109,6 +109,10 @@ abstract class DistributorGateway {
     required int stockQty,
     required bool isAvailable,
     String? imageUrl,
+
+    /// Every photo, hero first. When given, it replaces the item's gallery;
+    /// a null list leaves the stored photos alone.
+    List<String>? imageUrls,
     int sortOrder = 0,
   });
 
@@ -440,12 +444,16 @@ class SupabaseDistributorGateway implements DistributorGateway {
     required int stockQty,
     required bool isAvailable,
     String? imageUrl,
+    List<String>? imageUrls,
     int sortOrder = 0,
   }) async {
     if (nameEn.trim().isEmpty || nameFr.trim().isEmpty || priceFcfa <= 0) {
       throw const DistributorException(DistributorFailure.invalid);
     }
-    final image = imageUrl?.trim() ?? '';
+    final photos = imageUrls == null ? null : shopPhotoUrls(imageUrls);
+    final hero = photos != null
+        ? (photos.isEmpty ? null : photos.first)
+        : ((imageUrl ?? '').trim().isEmpty ? null : imageUrl!.trim());
     final payload = <String, dynamic>{
       'distributor_id': distributorId,
       'name_en': nameEn.trim(),
@@ -454,7 +462,11 @@ class SupabaseDistributorGateway implements DistributorGateway {
       'price_fcfa': priceFcfa,
       'stock_qty': stockQty,
       'is_available': isAvailable,
-      'image_url': image.isEmpty ? null : image,
+      if (photos != null) ...{
+        'image_url': hero,
+        'image_urls': photos,
+      } else if (imageUrl != null)
+        'image_url': hero,
       'sort_order': sortOrder,
     };
     try {
@@ -467,10 +479,47 @@ class SupabaseDistributorGateway implements DistributorGateway {
               .select()
               .single();
       return ShopItem.fromJson(row);
+    } on PostgrestException catch (error) {
+      // A build that reaches production before the gallery migration still
+      // saves the hero photo rather than failing the whole item.
+      if (payload.containsKey('image_urls') &&
+          _missingGalleryColumn(error)) {
+        try {
+          final row = await _writeShopItem(
+            id,
+            Map<String, dynamic>.from(payload)..remove('image_urls'),
+          );
+          return ShopItem.fromJson(row);
+        } catch (retryError) {
+          _fail(retryError);
+        }
+      }
+      _fail(error);
     } catch (error) {
       _fail(error);
     }
   }
+
+  Future<Map<String, dynamic>> _writeShopItem(
+    String? id,
+    Map<String, dynamic> payload,
+  ) async {
+    final row = id == null
+        ? await _client.from('shop_items').insert(payload).select().single()
+        : await _client
+            .from('shop_items')
+            .update(payload)
+            .eq('id', id)
+            .select()
+            .single();
+    return row;
+  }
+
+  /// True when PostgREST refused `image_urls` because this database has not run
+  /// the gallery migration.
+  static bool _missingGalleryColumn(PostgrestException error) =>
+      (error.code == 'PGRST204' || error.code == '42703') &&
+      error.message.contains('image_urls');
 
   @override
   Future<void> deleteShopImage({
@@ -854,6 +903,7 @@ class UnavailableDistributorGateway implements DistributorGateway {
     required int stockQty,
     required bool isAvailable,
     String? imageUrl,
+    List<String>? imageUrls,
     int sortOrder = 0,
   }) async =>
       _offline();
@@ -1223,6 +1273,7 @@ class MockDistributorGateway implements DistributorGateway {
     required int stockQty,
     required bool isAvailable,
     String? imageUrl,
+    List<String>? imageUrls,
     int sortOrder = 0,
   }) async {
     _requireApprovedOwn(distributorId);
@@ -1235,6 +1286,18 @@ class MockDistributorGateway implements DistributorGateway {
       throw const DistributorException(DistributorFailure.forbidden);
     }
     final existing = index >= 0 ? _shopItems[index] : null;
+    final previous = existing?.photoUrls ?? const <String>[];
+    final List<String> photos;
+    if (imageUrls != null) {
+      photos = shopPhotoUrls(imageUrls);
+    } else if (imageUrl == null) {
+      // No photo argument at all: the stored gallery is untouched.
+      photos = previous;
+    } else {
+      final hero = imageUrl.trim();
+      // An empty URL clears the photos; a new one leads them.
+      photos = hero.isEmpty ? const [] : shopPhotoUrls([hero, ...previous]);
+    }
     final item = ShopItem(
       id: id ?? 'shop-new-${_seq++}',
       nameEn: nameEn.trim(),
@@ -1244,10 +1307,8 @@ class MockDistributorGateway implements DistributorGateway {
       stockQty: stockQty,
       isAvailable: isAvailable,
       sortOrder: sortOrder == 0 ? (existing?.sortOrder ?? 0) : sortOrder,
-      // A null URL leaves the stored photo alone; an empty one removes it.
-      imageUrl: imageUrl == null
-          ? existing?.imageUrl
-          : (imageUrl.trim().isEmpty ? null : imageUrl.trim()),
+      imageUrl: photos.isEmpty ? null : photos.first,
+      imageUrls: photos,
       distributorId: distributorId,
     );
     if (index >= 0) {

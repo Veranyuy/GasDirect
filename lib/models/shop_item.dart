@@ -18,6 +18,21 @@ const String kShopImagesBucket = 'shop-images';
 /// Upload ceiling for one product photo, matching the bucket's own limit.
 const int kShopImageMaxBytes = 5 * 1024 * 1024;
 
+/// Photos one shop item may carry: enough for a few angles, not an album.
+const int kShopItemMaxPhotos = 8;
+
+/// Trims and drops empty photo URLs, then removes duplicates while keeping the
+/// order given, so the first entry stays the hero.
+List<String> shopPhotoUrls(Iterable<String?> urls) {
+  final photos = <String>[];
+  for (final url in urls) {
+    final clean = url?.trim() ?? '';
+    if (clean.isEmpty || photos.contains(clean)) continue;
+    photos.add(clean);
+  }
+  return photos;
+}
+
 /// Sniffs the content type from the file's magic bytes, so the bucket's
 /// `allowed_mime_types` check passes whatever the phone called the file.
 String shopImageContentType(Uint8List bytes) {
@@ -80,6 +95,7 @@ class ShopItem {
     required this.isAvailable,
     required this.sortOrder,
     this.imageUrl,
+    this.imageUrls = const [],
     this.distributorId = '',
   });
 
@@ -97,11 +113,28 @@ class ShopItem {
   final bool isAvailable;
   final int sortOrder;
 
-  /// Public URL in the `shop-images` bucket; null draws a category tile.
+  /// Hero photo: the `shop_items.image_url` column, which the database keeps
+  /// equal to the first entry of [photoUrls]. Null draws a category tile.
   final String? imageUrl;
 
+  /// Every photo in the vendor's order, hero first (`shop_items.image_urls`).
+  /// Rows saved before the gallery existed only carry [imageUrl].
+  final List<String> imageUrls;
+
+  /// The photos to show, hero first: trimmed, without duplicates and capped at
+  /// [kShopItemMaxPhotos].
+  List<String> get photoUrls {
+    final photos = shopPhotoUrls([imageUrl, ...imageUrls]);
+    return photos.length > kShopItemMaxPhotos
+        ? photos.sublist(0, kShopItemMaxPhotos)
+        : photos;
+  }
+
+  /// The one photo the storefront thumbnails use.
+  String? get heroImageUrl => photoUrls.isEmpty ? null : photoUrls.first;
+
   bool get inStock => isAvailable && stockQty > 0;
-  bool get hasImage => (imageUrl ?? '').trim().isNotEmpty;
+  bool get hasImage => photoUrls.isNotEmpty;
 
   ShopItem copyWith({
     String? nameEn,
@@ -112,6 +145,7 @@ class ShopItem {
     bool? isAvailable,
     int? sortOrder,
     String? imageUrl,
+    List<String>? imageUrls,
     String? distributorId,
   }) =>
       ShopItem(
@@ -124,6 +158,7 @@ class ShopItem {
         isAvailable: isAvailable ?? this.isAvailable,
         sortOrder: sortOrder ?? this.sortOrder,
         imageUrl: imageUrl ?? this.imageUrl,
+        imageUrls: imageUrls ?? this.imageUrls,
         distributorId: distributorId ?? this.distributorId,
       );
 
@@ -137,11 +172,17 @@ class ShopItem {
         'is_available': isAvailable,
         'sort_order': sortOrder,
         'image_url': imageUrl,
+        'image_urls': photoUrls,
         'distributor_id': distributorId,
       };
 
   factory ShopItem.fromJson(Map<String, dynamic> json) {
-    final image = (json['image_url'] as String?)?.trim() ?? '';
+    final rawGallery = json['image_urls'];
+    final photos = shopPhotoUrls([
+      json['image_url'] as String?,
+      for (final url in (rawGallery is List ? rawGallery : const []))
+        if (url is String) url,
+    ]);
     return ShopItem(
       id: json['id'] as String,
       nameEn: json['name_en'] as String? ?? '',
@@ -151,7 +192,8 @@ class ShopItem {
       stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
       isAvailable: json['is_available'] as bool? ?? false,
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
-      imageUrl: image.isEmpty ? null : image,
+      imageUrl: photos.isEmpty ? null : photos.first,
+      imageUrls: photos,
       distributorId: json['distributor_id'] as String? ?? '',
     );
   }

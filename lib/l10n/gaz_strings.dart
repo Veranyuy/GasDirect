@@ -385,6 +385,36 @@ class GazStrings {
   String shopInStock(int qty) => _s('$qty in stock', '$qty en stock');
   String get shopOutOfStock => _s('Out of stock', 'Rupture de stock');
   String get shopViewPhoto => _s('View photo', 'Voir la photo');
+  String get shopAboutItem =>
+      _s('About this item', 'À propos de cet article');
+  String get shopSpecs => _s('Specifications', 'Caractéristiques');
+  String get shopSpecCategory => _s('Category', 'Catégorie');
+  String get shopSpecStock => _s('Stock', 'Stock');
+  String get shopSpecAvailability => _s('Availability', 'Disponibilité');
+  String get shopSpecDepot => _s('Sold by', 'Vendu par');
+  String get shopSpecCity => _s('Depot city', 'Ville du dépôt');
+  String get shopSpecPhotos => _s('Photos', 'Photos');
+  String get shopAvailable => _s('Available', 'Disponible');
+  String get shopUnavailable => _s('Not available', 'Indisponible');
+  String shopPhotoCount(int count) => _s('$count angles', '$count angles');
+  String get shopAddToCart => _s('Add to cart', 'Ajouter au panier');
+  String shopInYourCart(int quantity) =>
+      _s('$quantity in your cart', '$quantity dans votre panier');
+  String get shopSomeDepot => _s('a GazDirect depot', 'un dépôt GazDirect');
+
+  /// `shop_items` has no description column, so the sheet's description is
+  /// composed from stored values only: category, depot, price and shelf.
+  String shopItemSummary({
+    required String name,
+    required String category,
+    required String depot,
+    required String price,
+    required String stock,
+  }) =>
+      _s(
+        '$name — $category from $depot. $price each. $stock.',
+        '$name — $category chez $depot. $price l’unité. $stock.',
+      );
   String get shopCartEmpty =>
       _s('No extras added yet', 'Aucun extra ajouté');
   String get shopAddToGas =>

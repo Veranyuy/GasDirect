@@ -10,10 +10,25 @@ import 'checkout_screen.dart';
 
 /// Gas parts and household extras, grouped by category, with a cart that can
 /// ride along with a cylinder refill or be ordered on its own.
-class ShopScreen extends StatelessWidget {
+class ShopScreen extends StatefulWidget {
   const ShopScreen({super.key});
 
-  void _checkout(BuildContext context, {required bool accessoriesOnly}) {
+  @override
+  State<ShopScreen> createState() => _ShopScreenState();
+}
+
+class _ShopScreenState extends State<ShopScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Units leave the shelf as soon as an order is placed anywhere, so the
+    // storefront re-reads the catalogue instead of trusting the launch copy.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) GazScope.of(context).refreshShopItems();
+    });
+  }
+
+  void _checkout({required bool accessoriesOnly}) {
     final state = GazScope.of(context);
     state.setAccessoriesOnly(accessoriesOnly);
     Navigator.of(context).push(
@@ -64,8 +79,8 @@ class ShopScreen extends StatelessWidget {
             _ShopCartBar(
               count: state.cartCount,
               total: state.cartTotalFcfa,
-              onAddToGas: () => _checkout(context, accessoriesOnly: false),
-              onExtrasOnly: () => _checkout(context, accessoriesOnly: true),
+              onAddToGas: () => _checkout(accessoriesOnly: false),
+              onExtrasOnly: () => _checkout(accessoriesOnly: true),
             ),
           ],
         ),

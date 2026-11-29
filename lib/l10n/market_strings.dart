@@ -229,6 +229,17 @@ class MarketStrings {
       _s('JPG, PNG or WebP · up to 5 MB', 'JPG, PNG ou WebP · 5 Mo max');
   String get changePhoto => _s('Replace photo', 'Remplacer la photo');
   String get removePhoto => _s('Remove', 'Retirer');
+  String get productPhotos => _s('Product photos', 'Photos du produit');
+  String get addPhoto => _s('Add a photo', 'Ajouter une photo');
+  String get mainPhoto => _s('Main photo', 'Photo principale');
+  String get makeMainPhoto => _s(
+        'Tap to use as the main photo',
+        'Touchez pour définir la photo principale',
+      );
+  String get photoLimitReached => _s(
+        'Up to 8 photos per item.',
+        '8 photos maximum par article.',
+      );
   String get photoUnsupported => _s(
         'Choose a JPG, PNG or WebP image.',
         'Choisissez une image JPG, PNG ou WebP.',

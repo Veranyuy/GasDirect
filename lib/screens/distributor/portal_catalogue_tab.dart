@@ -129,12 +129,22 @@ class _PhotoSourceTile extends StatelessWidget {
 /// The depot's own catalogue: cylinder refill prices and shop items with
 /// photos and stock. Every write is scoped to this distributor.
 class PortalCatalogueTab extends StatefulWidget {
-  const PortalCatalogueTab({super.key, required this.depot, this.pickImage});
+  const PortalCatalogueTab({
+    super.key,
+    required this.depot,
+    this.pickImage,
+    this.active = true,
+  });
 
   final Distributor depot;
 
   /// Defaults to [pickShopItemPhoto]; tests inject a fake.
   final ShopItemPhotoPicker? pickImage;
+
+  /// True while this tab is the one on screen. Customers take units off the
+  /// shelf and cancellations put them back, so the tab re-reads whenever it
+  /// comes back to the front.
+  final bool active;
 
   @override
   State<PortalCatalogueTab> createState() => _PortalCatalogueTabState();
@@ -152,12 +162,23 @@ class _PortalCatalogueTabState extends State<PortalCatalogueTab> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  Future<void> _load() async {
+  @override
+  void didUpdateWidget(covariant PortalCatalogueTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _load(silent: true);
+  }
+
+  /// Reads the depot's catalogue and stock. [silent] refreshes under the rows
+  /// already on screen, so returning to the tab never flashes a spinner and a
+  /// failed read never replaces them with an error card.
+  Future<void> _load({bool silent = false}) async {
     final api = GazScope.of(context).distributorApi;
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
     try {
       final products = await api.products(widget.depot.id);
       final shopItems = await api.shopItems(widget.depot.id);
@@ -166,9 +187,10 @@ class _PortalCatalogueTabState extends State<PortalCatalogueTab> {
         _products = products;
         _shopItems = shopItems;
         _loading = false;
+        _failed = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(() {
         _loading = false;
         _failed = true;
@@ -202,13 +224,18 @@ class _PortalCatalogueTabState extends State<PortalCatalogueTab> {
 
   Future<void> _editShopItem([ShopItem? item]) async {
     final api = GazScope.of(context).distributorApi;
+    // The row on screen was read when this tab opened; re-read it so the form
+    // starts from the stock the trigger has left, and saving it cannot put
+    // units that were already sold back on the shelf.
+    final current = item == null ? null : await _freshShopItem(api, item);
+    if (!mounted) return;
     // Every photo this form uploads, so the ones the row does not keep can be
     // removed again instead of lingering in the bucket.
     final uploads = <String>[];
     final draft = await showDialog<_ShopDraft>(
       context: context,
       builder: (_) => _ShopDialog(
-        item: item,
+        item: current,
         strings: _strings,
         pickImage: widget.pickImage,
         upload: (bytes, name) async {
@@ -228,10 +255,10 @@ class _PortalCatalogueTabState extends State<PortalCatalogueTab> {
       await _removeShopPhotos(api, uploads);
       return;
     }
-    final imageUrl = (draft.imageUrl ?? '').trim();
+    final photos = draft.photos;
     try {
       await api.saveShopItem(
-        id: item?.id,
+        id: current?.id,
         distributorId: widget.depot.id,
         nameEn: draft.nameEn,
         nameFr: draft.nameFr,
@@ -239,24 +266,41 @@ class _PortalCatalogueTabState extends State<PortalCatalogueTab> {
         priceFcfa: draft.price,
         stockQty: draft.stock,
         isAvailable: draft.available,
-        imageUrl: imageUrl,
-        sortOrder: item?.sortOrder ?? 0,
+        imageUrl: photos.isEmpty ? '' : photos.first,
+        imageUrls: photos,
+        sortOrder: current?.sortOrder ?? 0,
       );
     } catch (_) {
-      // The row still points at its previous photo, so every upload is unused.
+      // The row still points at its previous photos, so every upload is unused.
       await _removeShopPhotos(api, uploads);
       _toast(_strings.saveFailed);
       return;
     }
-    // The row keeps `imageUrl`; the photos it replaced are unreachable now.
-    final previous = (item?.imageUrl ?? '').trim();
+    // The row keeps `photos`; every angle it dropped is unreachable now.
     await _removeShopPhotos(api, {
       for (final url in uploads)
-        if (url != imageUrl) url,
-      if (previous.isNotEmpty && previous != imageUrl) previous,
+        if (!photos.contains(url)) url,
+      for (final url in current?.photoUrls ?? const <String>[])
+        if (!photos.contains(url)) url,
     });
     _toast(_strings.saved);
     await _load();
+  }
+
+  /// Today's copy of [item], so the editor never writes a number that has been
+  /// overtaken by a sale. Falls back to the row on screen when the read fails.
+  Future<ShopItem> _freshShopItem(
+    DistributorGateway api,
+    ShopItem item,
+  ) async {
+    try {
+      for (final row in await api.shopItems(widget.depot.id)) {
+        if (row.id == item.id) return row;
+      }
+    } catch (_) {
+      // Keep the row already on screen.
+    }
+    return item;
   }
 
   /// Best-effort removal of photos no row points at: an orphan is invisible to
@@ -632,7 +676,7 @@ class _ShopDraft {
     required this.price,
     required this.stock,
     required this.available,
-    this.imageUrl,
+    this.photos = const [],
   });
 
   final String nameEn;
@@ -641,7 +685,9 @@ class _ShopDraft {
   final int price;
   final int stock;
   final bool available;
-  final String? imageUrl;
+
+  /// Every angle, hero first.
+  final List<String> photos;
 }
 
 class _ShopDialog extends StatefulWidget {
@@ -673,9 +719,9 @@ class _ShopDialogState extends State<_ShopDialog> {
   late String _category = widget.item?.category ?? 'accessories';
   late bool _available = widget.item?.isAvailable ?? true;
 
-  /// Empty means "no photo": a saved new item stores null, and saving an
-  /// edit clears the old URL.
-  late String _imageUrl = widget.item?.imageUrl ?? '';
+  /// Every angle, hero first. Empty means "no photo": a saved new item stores
+  /// none, and saving an edit clears the old ones.
+  late final List<String> _photos = [...?widget.item?.photoUrls];
   bool _uploading = false;
   String? _error;
   String? _photoError;
@@ -689,9 +735,16 @@ class _ShopDialogState extends State<_ShopDialog> {
     super.dispose();
   }
 
-  Future<void> _pickPhoto() async {
+  /// Picks and uploads one photo. [asMain] replaces the hero instead of adding
+  /// another angle.
+  Future<void> _pickPhoto({bool asMain = false}) async {
     if (_uploading) return;
     final strings = widget.strings;
+    final replacesHero = asMain && _photos.isNotEmpty;
+    if (!replacesHero && _photos.length >= kShopItemMaxPhotos) {
+      setState(() => _photoError = strings.photoLimitReached);
+      return;
+    }
     setState(() => _photoError = null);
     final source = await chooseShopPhotoSource(context, strings);
     if (source == null || !mounted) return;
@@ -719,7 +772,11 @@ class _ShopDialogState extends State<_ShopDialog> {
       );
       if (!mounted) return;
       setState(() {
-        _imageUrl = url;
+        if (replacesHero) {
+          _photos[0] = url;
+        } else {
+          _photos.add(url);
+        }
         _uploading = false;
       });
     } catch (_) {
@@ -751,7 +808,7 @@ class _ShopDialogState extends State<_ShopDialog> {
         price: price,
         stock: stock,
         available: _available,
-        imageUrl: _imageUrl,
+        photos: List.unmodifiable(_photos),
       ),
     );
   }
@@ -770,11 +827,17 @@ class _ShopDialogState extends State<_ShopDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             _ShopPhotoCard(
-              imageUrl: _imageUrl,
+              photos: _photos,
               uploading: _uploading,
               strings: strings,
-              onPick: _pickPhoto,
-              onRemove: () => setState(() => _imageUrl = ''),
+              onAdd: _pickPhoto,
+              onReplaceMain: () => _pickPhoto(asMain: true),
+              onRemoveMain: () => setState(() => _photos.removeAt(0)),
+              onRemoveAt: (index) => setState(() => _photos.removeAt(index)),
+              onMakeMain: (index) => setState(() {
+                final photo = _photos.removeAt(index);
+                _photos.insert(0, photo);
+              }),
               error: _photoError,
             ),
             const SizedBox(height: 12),
@@ -869,45 +932,114 @@ class _ShopDialogState extends State<_ShopDialog> {
 }
 
 /// The product photo picker at the top of the shop item form: a dashed
-/// dropzone until a photo exists, then the photo with replace and remove.
+/// dropzone until a photo exists, then the main angle with the other angles
+/// beneath it. Any angle can be removed, and tapping one makes it the hero.
 class _ShopPhotoCard extends StatelessWidget {
   const _ShopPhotoCard({
-    required this.imageUrl,
+    required this.photos,
     required this.uploading,
     required this.strings,
-    required this.onPick,
-    required this.onRemove,
+    required this.onAdd,
+    required this.onReplaceMain,
+    required this.onRemoveMain,
+    required this.onRemoveAt,
+    required this.onMakeMain,
     this.error,
   });
 
-  final String imageUrl;
+  /// Hero first, then the extra angles.
+  final List<String> photos;
   final bool uploading;
   final MarketStrings strings;
-  final VoidCallback onPick;
-  final VoidCallback onRemove;
+  final VoidCallback onAdd;
+  final VoidCallback onReplaceMain;
+  final VoidCallback onRemoveMain;
+  final ValueChanged<int> onRemoveAt;
+  final ValueChanged<int> onMakeMain;
   final String? error;
+
+  bool get _hasPhotos => photos.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
-    final hasPhoto = imageUrl.trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          strings.productPhoto,
-          style: AppText.label.copyWith(fontSize: 11),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                strings.productPhotos,
+                style: AppText.label.copyWith(fontSize: 11),
+              ),
+            ),
+            if (_hasPhotos)
+              Text(
+                '${photos.length}/$kShopItemMaxPhotos',
+                style: AppText.label.copyWith(fontSize: 10.5),
+              ),
+          ],
         ),
         const SizedBox(height: 6),
         GestureDetector(
           key: const ValueKey('shop-photo-card'),
-          onTap: uploading ? null : onPick,
+          onTap: uploading ? null : onAdd,
           child: SizedBox(
             height: 148,
-            child: hasPhoto
-                ? _PhotoPreview(url: imageUrl)
+            child: _hasPhotos
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _PhotoPreview(url: photos.first),
+                      Positioned(
+                        left: 8,
+                        top: 8,
+                        child: Container(
+                          key: const ValueKey('shop-photo-main-badge'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.ink.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Text(
+                            strings.mainPhoto,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
                 : _Dropzone(strings: strings, uploading: uploading),
           ),
         ),
+        if (_hasPhotos) ...[
+          const SizedBox(height: 8),
+          // A wrap, not a horizontal list: the dialog measures intrinsic
+          // widths, which a scroll viewport cannot answer.
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var index = 1; index < photos.length; index++)
+                _AngleTile(
+                  url: photos[index],
+                  index: index,
+                  strings: strings,
+                  onTap: () => onMakeMain(index),
+                  onRemove: () => onRemoveAt(index),
+                ),
+              if (photos.length < kShopItemMaxPhotos)
+                _AddAngleTile(onTap: onAdd),
+            ],
+          ),
+        ],
         if (uploading) ...[
           const SizedBox(height: 8),
           const LinearProgressIndicator(
@@ -921,14 +1053,14 @@ class _ShopPhotoCard extends StatelessWidget {
             strings.uploadingPhoto,
             style: AppText.label.copyWith(fontSize: 10.5),
           ),
-        ] else if (hasPhoto) ...[
+        ] else if (_hasPhotos) ...[
           const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
                   key: const ValueKey('shop-photo-replace'),
-                  onPressed: onPick,
+                  onPressed: onReplaceMain,
                   icon: const Icon(
                     Icons.add_photo_alternate_outlined,
                     size: 16,
@@ -950,7 +1082,7 @@ class _ShopPhotoCard extends StatelessWidget {
               const SizedBox(width: 6),
               TextButton(
                 key: const ValueKey('shop-photo-remove'),
-                onPressed: onRemove,
+                onPressed: onRemoveMain,
                 style: TextButton.styleFrom(
                   foregroundColor: const Color(0xFFA32424),
                   textStyle: const TextStyle(
@@ -976,6 +1108,109 @@ class _ShopPhotoCard extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// One extra angle: tapping it moves it to the front, so it becomes the photo
+/// the storefront shows; the corner button drops it again.
+class _AngleTile extends StatelessWidget {
+  const _AngleTile({
+    required this.url,
+    required this.index,
+    required this.strings,
+    required this.onTap,
+    required this.onRemove,
+  });
+
+  final String url;
+  final int index;
+  final MarketStrings strings;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: strings.makeMainPhoto,
+      child: GestureDetector(
+        key: ValueKey('shop-photo-angle-$index'),
+        onTap: onTap,
+        child: SizedBox(
+          width: 58,
+          height: 58,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    color: AppColors.canvas,
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.broken_image_outlined,
+                      size: 18,
+                      color: AppColors.inkFaint,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                child: GestureDetector(
+                  key: ValueKey('shop-photo-angle-remove-$index'),
+                  onTap: onRemove,
+                  child: Container(
+                    width: 19,
+                    height: 19,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: Color(0xCC1B1B1B),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.close_rounded,
+                      size: 12,
+                      color: AppColors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Adds another angle next to the thumbnails.
+class _AddAngleTile extends StatelessWidget {
+  const _AddAngleTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: const _DashedBorderPainter(color: AppColors.line),
+      child: GestureDetector(
+        key: const ValueKey('shop-photo-add'),
+        onTap: onTap,
+        child: const SizedBox(
+          width: 58,
+          height: 58,
+          child: Icon(
+            Icons.add_a_photo_outlined,
+            size: 20,
+            color: AppColors.flame,
+          ),
+        ),
+      ),
     );
   }
 }

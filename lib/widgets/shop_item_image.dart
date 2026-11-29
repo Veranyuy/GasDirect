@@ -31,7 +31,7 @@ class ShopItemImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final url = item.imageUrl?.trim() ?? '';
+    final url = item.heroImageUrl ?? '';
     return SizedBox(
       width: size,
       height: size,

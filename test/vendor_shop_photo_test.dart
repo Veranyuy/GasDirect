@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -16,6 +17,7 @@ import 'package:gazdirect/screens/distributor/portal_catalogue_tab.dart';
 import 'package:gazdirect/screens/shop_screen.dart';
 import 'package:gazdirect/state/app_state.dart';
 import 'package:gazdirect/theme/app_theme.dart';
+import 'package:gazdirect/widgets/shop_item_photo_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Accepts any valid pair, so the portal opens as a signed-in depot owner
@@ -70,6 +72,23 @@ Future<AppState> _ownerState(MockDistributorGateway market) async {
 /// A tiny JPEG header, enough for the upload path to sniff `image/jpeg`.
 final Uint8List _jpeg = Uint8List.fromList(
   [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46],
+);
+
+const ShopItem _galleryItem = ShopItem(
+  id: 'shop-gauge',
+  nameEn: 'Valve Gauge',
+  nameFr: 'Manomètre',
+  category: 'auto_part',
+  priceFcfa: 3500,
+  stockQty: 2,
+  isAvailable: true,
+  sortOrder: 130,
+  imageUrl: 'https://example.invalid/shop-images/gauge-front.jpg',
+  imageUrls: [
+    'https://example.invalid/shop-images/gauge-front.jpg',
+    'https://example.invalid/shop-images/gauge-back.jpg',
+    'https://example.invalid/shop-images/gauge-box.jpg',
+  ],
 );
 
 const ShopItem _photoItem = ShopItem(
@@ -499,6 +518,258 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('an item keeps several angles and the first is the hero', (
+    tester,
+  ) async {
+    final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
+    final state = await _ownerState(market);
+    final depot = state.myDistributor!;
+
+    await _pump(
+      tester,
+      Scaffold(
+        body: PortalCatalogueTab(
+          depot: depot,
+          pickImage: (_) async => _jpeg,
+        ),
+      ),
+      state: state,
+      size: const Size(390, 844),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('portal-add-shop-item')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('shop-photo-card')));
+    await tester.pumpAndSettle();
+    await _pickGallery(tester);
+    await tester.tap(find.byKey(const ValueKey('shop-photo-add')));
+    await tester.pumpAndSettle();
+    await _pickGallery(tester);
+
+    final front = market.uploadedShopImages[0];
+    final back = market.uploadedShopImages[1];
+    expect(front, isNot(back));
+    expect(find.text('2/8'), findsOneWidget);
+    expect(find.byKey(const ValueKey('shop-photo-angle-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shop-photo-main-badge')), findsOneWidget);
+
+    // Tapping the second angle makes it the photo the storefront shows.
+    await tester.tap(find.byKey(const ValueKey('shop-photo-angle-1')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('shop-name-en')),
+      'Valve Gauge',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('shop-name-fr')),
+      'Manomètre',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('shop-price')),
+      '3500',
+    );
+    await tester.tap(find.byKey(const ValueKey('save-shop-item')));
+    await tester.pumpAndSettle();
+
+    final saved = (await market.shopItems(depot.id))
+        .firstWhere((item) => item.nameEn == 'Valve Gauge');
+    expect(saved.photoUrls, [back, front]);
+    expect(saved.heroImageUrl, back);
+    expect(saved.imageUrl, back);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('removing one angle keeps the others and deletes its file', (
+    tester,
+  ) async {
+    final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
+    final state = await _ownerState(market);
+    final depot = state.myDistributor!;
+    final front = await market.uploadShopImage(
+      distributorId: depot.id,
+      bytes: _jpeg,
+      fileName: 'front.jpg',
+    );
+    final back = await market.uploadShopImage(
+      distributorId: depot.id,
+      bytes: _jpeg,
+      fileName: 'back.jpg',
+    );
+    final item = await market.saveShopItem(
+      distributorId: depot.id,
+      nameEn: 'Gas Gauge',
+      nameFr: 'Manomètre gaz',
+      category: 'auto_part',
+      priceFcfa: 3500,
+      stockQty: 2,
+      isAvailable: true,
+      imageUrl: front,
+      imageUrls: [front, back],
+    );
+
+    await _pump(
+      tester,
+      Scaffold(
+        body: PortalCatalogueTab(
+          depot: depot,
+          pickImage: (_) async => _jpeg,
+        ),
+      ),
+      state: state,
+      size: const Size(390, 844),
+    );
+
+    await _scrollTo(
+      tester,
+      find.byKey(ValueKey('portal-edit-shop-${item.id}')),
+    );
+    await tester.tap(find.byKey(ValueKey('portal-edit-shop-${item.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('2/8'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('shop-photo-angle-remove-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('1/8'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('save-shop-item')));
+    await tester.pumpAndSettle();
+
+    final kept = (await market.shopItems(depot.id))
+        .firstWhere((row) => row.id == item.id);
+    expect(kept.photoUrls, [front]);
+    expect(kept.imageUrl, front);
+    expect(market.deletedShopImages, [back]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the customer preview swipes through every angle', (
+    tester,
+  ) async {
+    final state = AppState(repository: const _ShopRepository());
+    await state.load();
+
+    await _pump(
+      tester,
+      const ShopItemPhotoSheet(item: _galleryItem),
+      state: state,
+      size: const Size(390, 844),
+    );
+
+    // Three photos: the counter, every thumbnail and the hero keys are there.
+    expect(find.text('1 / 3'), findsOneWidget);
+    for (var page = 0; page < 3; page++) {
+      expect(
+        find.byKey(ValueKey('shop-photo-thumb-${_galleryItem.id}-$page')),
+        findsOneWidget,
+      );
+    }
+    expect(find.byKey(const ValueKey('shop-photo-gallery-shop-gauge')),
+        findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('shop-photo-thumb-shop-gauge-2')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('3 / 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the customer sheet reads as a product detail page', (
+    tester,
+  ) async {
+    final state = AppState(market: MockDistributorGateway(), demoMode: true);
+    await state.loadMarketplace();
+    await state.setCity('Limbe');
+    final item = _galleryItem.copyWith(distributorId: 'dep-limbe');
+
+    await _pump(
+      tester,
+      ShopItemPhotoSheet(item: item),
+      state: state,
+      size: const Size(390, 900),
+    );
+
+    // The photos keep the top of the sheet; the details sit under them.
+    expect(
+      find.byKey(const ValueKey('shop-photo-gallery-shop-gauge')),
+      findsOneWidget,
+    );
+    expect(find.text('About this item'), findsOneWidget);
+    expect(find.text('Specifications'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('shop-detail-description-shop-gauge')),
+      findsOneWidget,
+    );
+
+    // The depot that really stocks it, with its open state.
+    expect(find.byKey(const ValueKey('shop-detail-depot-shop-gauge')),
+        findsOneWidget);
+    expect(find.text('Limbe Coastal Gas'), findsWidgets);
+    expect(find.text('Open'), findsOneWidget);
+    // Specs are the real fields, not invented rows.
+    expect(find.text('Car & auto parts'), findsOneWidget);
+    expect(find.text('3 angles'), findsOneWidget);
+
+    final addKey = const ValueKey('shop-detail-add-shop-gauge');
+    await tester.ensureVisible(find.byKey(addKey));
+    await tester.pumpAndSettle();
+    final add = tester.widget<FilledButton>(find.byKey(addKey));
+    expect(add.onPressed, isNotNull);
+    await tester.tap(find.byKey(addKey));
+    await tester.pumpAndSettle();
+    expect(state.cartCount, 1);
+    expect(find.text('1 in your cart'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a sold-out item cannot be added from the detail sheet', (
+    tester,
+  ) async {
+    final state = AppState(repository: const _ShopRepository());
+    await state.load();
+    final item = _galleryItem.copyWith(stockQty: 0);
+
+    await _pump(
+      tester,
+      ShopItemPhotoSheet(item: item),
+      state: state,
+      size: const Size(390, 900),
+    );
+
+    final addKey = const ValueKey('shop-detail-add-shop-gauge');
+    await tester.ensureVisible(find.byKey(addKey));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(addKey)).onPressed, isNull);
+
+    await tester.tap(find.byKey(addKey));
+    await tester.pumpAndSettle();
+    expect(state.cartCount, 0);
+    expect(find.text('Out of stock'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('a photo gallery survives the offline JSON round trip', () {
+    final restored = ShopItem.fromJson(
+      jsonDecode(jsonEncode(_galleryItem.toJson())) as Map<String, dynamic>,
+    );
+    expect(restored.photoUrls, _galleryItem.photoUrls);
+    expect(restored.heroImageUrl, _galleryItem.heroImageUrl);
+
+    // A row saved before the gallery existed still shows its one photo.
+    final legacy = ShopItem.fromJson(const {
+      'id': 'shop-legacy',
+      'name_en': 'Legacy',
+      'name_fr': 'Ancien',
+      'category': 'accessories',
+      'price_fcfa': 1000,
+      'stock_qty': 1,
+      'is_available': true,
+      'sort_order': 0,
+      'image_url': 'https://example.invalid/shop-images/legacy.jpg',
+    });
+    expect(legacy.photoUrls, ['https://example.invalid/shop-images/legacy.jpg']);
+  });
+
   test('photo deletion stays inside the depot folder', () async {
     final market = MockDistributorGateway(ownerDistributorId: 'dep-limbe');
     final url = await market.uploadShopImage(
@@ -627,6 +898,7 @@ void main() {
     expect(shopImageExtension('image/jpeg'), 'jpg');
     expect(kShopImagesBucket, 'shop-images');
     expect(kShopImageMaxBytes, 5 * 1024 * 1024);
+    expect(kShopItemMaxPhotos, 8);
   });
 
   test('vendor photo copy is translated', () {

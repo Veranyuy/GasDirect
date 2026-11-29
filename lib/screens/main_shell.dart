@@ -85,9 +85,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   /// A phone that wakes on mobile data may have missed broadcasts while it
   /// slept, so refetch the orders whenever the app comes back to the front.
+  /// Stock moves while it sleeps too: customers buy, orders are cancelled.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _state?.refreshOrders();
+    if (state != AppLifecycleState.resumed) return;
+    _state?.refreshOrders();
+    _state?.refreshShopItems();
   }
 
   @override

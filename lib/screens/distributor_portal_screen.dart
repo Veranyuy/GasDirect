@@ -93,7 +93,9 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
 
     final sections = <Widget>[
       PortalOrdersTab(depot: depot),
-      PortalCatalogueTab(depot: depot),
+      // Stock moves while the vendor is on another tab: customers order, ops
+      // cancels. The catalogue re-reads itself each time it comes back.
+      PortalCatalogueTab(depot: depot, active: _index == 1),
       PortalZonesTab(depot: depot),
       PortalRidersTab(depot: depot),
     ];
