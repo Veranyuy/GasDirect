@@ -77,6 +77,7 @@ class Order {
     required this.paymentMethod,
     required this.status,
     required this.createdAt,
+    this.deliveredAt,
     this.paymentStatus = PaymentStatus.pending,
     this.customerPhone = '',
     this.customerName = '',
@@ -104,6 +105,14 @@ class Order {
   final PaymentMethod paymentMethod;
   final OrderStatus status;
   final DateTime createdAt;
+
+  /// `orders.delivered_at`, stamped by the database when the delivery closes.
+  ///
+  /// Cash is reconciled on the day the order was delivered, not the day it was
+  /// placed: an order created at 23:50 and delivered at 00:10 belongs to the new
+  /// day, whose handover still has to account for it. Null until delivered, and
+  /// for rows that predate the column.
+  final DateTime? deliveredAt;
 
   /// Server-owned payment state (`orders.payment_status`).
   final PaymentStatus paymentStatus;
@@ -182,6 +191,7 @@ class Order {
   /// Merge a realtime update without losing the rest of the row snapshot.
   Order copyWith({
     OrderStatus? status,
+    DateTime? deliveredAt,
     PaymentStatus? paymentStatus,
     Rider? rider,
     String? riderId,
@@ -206,6 +216,7 @@ class Order {
         paymentMethod: paymentMethod,
         status: status ?? this.status,
         createdAt: createdAt,
+        deliveredAt: deliveredAt ?? this.deliveredAt,
         paymentStatus: paymentStatus ?? this.paymentStatus,
         customerPhone: customerPhone,
         customerName: customerName,
@@ -239,6 +250,7 @@ class Order {
         'distributor_id': distributorId,
         'status': status.id,
         'created_at': createdAt.toIso8601String(),
+        'delivered_at': deliveredAt?.toIso8601String(),
         'rider_id': riderId ?? rider?.id,
         'review': review?.toJson(),
         'accessory_items': [
@@ -272,6 +284,7 @@ class Order {
         createdAt:
             DateTime.tryParse(json['created_at'] as String? ?? '') ??
                 DateTime.now(),
+        deliveredAt: DateTime.tryParse(json['delivered_at'] as String? ?? ''),
         rider: json['rider'] is Map<String, dynamic>
             ? Rider.fromJson(json['rider'] as Map<String, dynamic>)
             : null,

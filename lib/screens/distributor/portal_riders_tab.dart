@@ -8,6 +8,8 @@ import '../../models/rider.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/format.dart';
+import '../../widgets/cash_adjustment_dialog.dart';
+import '../../widgets/cash_day_picker.dart';
 import '../../widgets/market_ui.dart';
 
 /// The depot's riders: approve the applications that chose this distributor,
@@ -26,6 +28,10 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
   List<Rider> _riders = const [];
   DistributorEarnings _earnings = DistributorEarnings.empty;
   CashReconciliation? _cash;
+
+  /// The business day the cash section shows; null is the server's today.
+  DateTime? _day;
+
   bool _loading = true;
   bool _failed = false;
   String? _busyRiderId;
@@ -45,7 +51,7 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
       final api = GazScope.of(context).distributorApi;
       final riders = await api.riders(widget.depot.id);
       final earnings = await api.earnings();
-      final cash = await api.cashDay(widget.depot.id);
+      final cash = await api.cashDay(widget.depot.id, day: _day);
       if (!mounted) return;
       setState(() {
         _riders = riders;
@@ -63,6 +69,21 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
   }
 
   MarketStrings get _strings => MarketStrings(GazScope.of(context).language);
+
+  /// Reviews an earlier business day, so a receipt filed yesterday can still be
+  /// read and corrected from its own row.
+  Future<void> _pickDay() async {
+    final today = businessDayOf(DateTime.now());
+    final picked = await showCashDayPicker(
+      context: context,
+      initialDay: _cash?.day ?? today,
+    );
+    if (picked == null || !mounted) return;
+    setState(
+      () => _day = isSameCashDay(picked, today) ? null : cashDayOf(picked),
+    );
+    await _load();
+  }
 
   Future<void> _setApproval(Rider rider, RiderApproval approval) async {
     setState(() => _busyRiderId = rider.id);
@@ -99,6 +120,37 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
       await _load();
     } catch (_) {
       _toast(_strings.saveFailed);
+    }
+  }
+
+  /// Fixes a mistyped amount without touching the rider's receipt: the
+  /// correction is filed beside it with the reason the depot typed.
+  Future<void> _adjustHandover(RiderCashLine line) async {
+    final handover = line.handover;
+    if (handover == null) return;
+    final strings = _strings;
+    final draft = await showCashAdjustmentDialog(
+      context: context,
+      title: strings.cashAdjustTitle,
+      body: strings.cashAdjustHelp,
+      amountLabel: strings.cashAdjustAmount,
+      reasonLabel: strings.cashAdjustReason,
+      invalidMessage: strings.cashAdjustInvalid,
+      cancelLabel: strings.cancel,
+      saveLabel: strings.save,
+      amountFcfa: line.handedOverFcfa,
+    );
+    if (draft == null || !mounted) return;
+    try {
+      await GazScope.of(context).distributorApi.adjustCashHandover(
+            handoverId: handover.id,
+            amountFcfa: draft.amountFcfa,
+            reason: draft.reason,
+          );
+      _toast(strings.cashAdjusted);
+      await _load();
+    } catch (_) {
+      _toast(strings.cashAdjustFailed);
     }
   }
 
@@ -201,9 +253,22 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
             ],
           ),
           const SizedBox(height: 18),
-          MarketSectionTitle(title: strings.cashReconciliation),
+          MarketSectionTitle(
+            title: strings.cashReconciliation,
+            trailing: CashDayButton(
+              key: const ValueKey('portal-cash-day'),
+              day: _cash?.day ?? businessDayOf(DateTime.now()),
+              onPressed: _pickDay,
+            ),
+          ),
           if (_cash == null || _cash!.isEmpty)
-            MarketCard(child: MarketEmpty(message: strings.noCashToday))
+            MarketCard(
+              child: MarketEmpty(
+                message: strings.noCashOn(
+                  cashDayLabel(_cash?.day ?? businessDayOf(DateTime.now())),
+                ),
+              ),
+            )
           else
             MarketCard(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
@@ -233,7 +298,13 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
                       ),
                     ),
                   for (final line in _cash!.lines)
-                    _CashLineRow(line: line, strings: strings),
+                    _CashLineRow(
+                      line: line,
+                      strings: strings,
+                      onAdjust: line.isConfirmed
+                          ? () => _adjustHandover(line)
+                          : null,
+                    ),
                 ],
               ),
             ),
@@ -326,14 +397,26 @@ class _Stat extends StatelessWidget {
 }
 
 class _CashLineRow extends StatelessWidget {
-  const _CashLineRow({required this.line, required this.strings});
+  const _CashLineRow({
+    required this.line,
+    required this.strings,
+    this.onAdjust,
+  });
 
   final RiderCashLine line;
   final MarketStrings strings;
 
+  /// Opens the correction for a confirmed receipt. Null while the rider is
+  /// still to hand over, because there is nothing filed to correct.
+  final VoidCallback? onAdjust;
+
   @override
   Widget build(BuildContext context) {
     final confirmed = line.isConfirmed;
+    final handover = line.handover;
+    final adjustments =
+        handover?.adjustments ?? const <CashHandoverAdjustment>[];
+    final adjustment = adjustments.isEmpty ? null : adjustments.last;
     final variance = line.varianceFcfa;
     final color = !confirmed
         ? AppColors.inkMuted
@@ -368,6 +451,49 @@ class _CashLineRow extends StatelessWidget {
                   '${strings.cashHanded} ${fcfa(line.handedOverFcfa)}',
                   style: AppText.label.copyWith(fontSize: 10.5),
                 ),
+                if (line.dueDrifted)
+                  Text(
+                    strings.cashDueChanged(
+                      fcfa(line.confirmedDueFcfa),
+                      fcfa(line.cashDueFcfa),
+                    ),
+                    style: AppText.label.copyWith(
+                      fontSize: 10,
+                      color: const Color(0xFF8A5A00),
+                    ),
+                  ),
+                if (handover != null && adjustment != null)
+                  Text(
+                    strings.cashCorrected(
+                      fcfa(handover.amountFcfa),
+                      fcfa(line.handedOverFcfa),
+                      adjustment.reason,
+                      adjustment.by,
+                    ),
+                    style: AppText.label.copyWith(
+                      fontSize: 10,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                if (onAdjust != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      key: ValueKey('portal-cash-adjust-${line.riderId}'),
+                      onPressed: onAdjust,
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 26),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor: AppColors.inkMuted,
+                        textStyle: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      child: Text(strings.cashAdjust),
+                    ),
+                  ),
               ],
             ),
           ),

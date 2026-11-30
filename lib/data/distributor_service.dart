@@ -11,12 +11,18 @@ import '../models/payment_status.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
 import '../utils/payment_phone.dart';
+import 'business_day.dart';
 import 'order_mapper.dart';
 
 /// Reads a depot with its live review average, so the seeded `rating` column
 /// is never what the app shows.
 const String _depotSelect =
     '*, rating_summary:distributor_ratings(rating, review_count)';
+
+/// Each handover with the corrections the depot signed onto it, so a receipt is
+/// read as filed plus its deltas in one query.
+const String _handoverSelect =
+    '*,adjustments:cash_handover_adjustments(delta_fcfa,reason,created_at,adjusted_by_name)';
 
 /// Why a distributor application or a depot action was refused.
 enum DistributorFailure {
@@ -96,6 +102,16 @@ abstract class DistributorGateway {
   /// Per-rider cash due against delivered cash orders for [day], with the
   /// handover each rider confirmed and the variance between them.
   Future<CashReconciliation> cashDay(String distributorId, {DateTime? day});
+
+  /// Signs a correction onto a confirmed handover: the receipt keeps the amount
+  /// the rider filed and the difference is recorded with [reason], so a mistyped
+  /// figure can be fixed without rewriting the day. Only the depot that owns the
+  /// receipt, or an admin, may correct it.
+  Future<void> adjustCashHandover({
+    required String handoverId,
+    required int amountFcfa,
+    required String reason,
+  });
 
   // --- Catalogue and zone management --------------------------------------
 
@@ -411,14 +427,18 @@ class SupabaseDistributorGateway implements DistributorGateway {
     String distributorId, {
     DateTime? day,
   }) async {
-    final target = cashDayOf(day ?? DateTime.now());
     try {
+      // "Today" is the server's Douala day; a day the user picked is already a
+      // calendar date, so it needs no conversion.
+      final target = day == null
+          ? await serverBusinessDay(_client)
+          : cashDayOf(day);
       final depot = await mine();
       final roster = await riders(distributorId);
-      final orderRows = await orders(distributorId);
+      final orderRows = await _deliveredOn(distributorId, target);
       final rows = await _client
           .from('cash_handovers')
-          .select()
+          .select(_handoverSelect)
           .eq('distributor_id', distributorId)
           .eq('business_date', cashDateKey(target));
       return CashReconciliation.forDay(
@@ -437,6 +457,58 @@ class SupabaseDistributorGateway implements DistributorGateway {
     } catch (error) {
       _fail(error);
     }
+  }
+
+  @override
+  Future<void> adjustCashHandover({
+    required String handoverId,
+    required int amountFcfa,
+    required String reason,
+  }) async {
+    final trimmed = reason.trim();
+    if (amountFcfa < 0 || trimmed.length < 4) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    try {
+      // The function returns the receipt with its deltas applied; the caller
+      // reloads the day, so the model is never built from that other shape.
+      await _client.rpc(
+        'adjust_cash_handover',
+        params: {
+          'p_handover_id': handoverId,
+          'p_amount_fcfa': amountFcfa,
+          'p_reason': trimmed,
+        },
+      );
+    } on PostgrestException catch (error) {
+      debugPrint('GazDirect: cash correction refused (${error.code})');
+      throw DistributorException(switch (error.code) {
+        '42501' => DistributorFailure.forbidden,
+        '22023' || 'P0002' => DistributorFailure.invalid,
+        _ => DistributorFailure.unavailable,
+      });
+    } catch (error) {
+      debugPrint('GazDirect: cash correction failed ($error)');
+      throw const DistributorException(DistributorFailure.unavailable);
+    }
+  }
+
+  /// The depot's orders delivered on [day]'s calendar day in Douala. Due is
+  /// read by delivery time, so an order placed the day before and delivered
+  /// today is part of today's handover rather than yesterday's settled one.
+  ///
+  /// The window is the Douala day, not the phone's midnight: the two differ by
+  /// an hour, which is the hour the depot used to lose.
+  Future<List<Order>> _deliveredOn(String distributorId, DateTime day) async {
+    final window = businessDayWindow(day);
+    final rows = await _client
+        .from('orders')
+        .select(dispatchOrderSelect)
+        .eq('distributor_id', distributorId)
+        .gte('delivered_at', window.start.toIso8601String())
+        .lt('delivered_at', window.end.toIso8601String())
+        .order('delivered_at', ascending: true);
+    return [for (final row in rows) orderFromRow(row)];
   }
 
   @override
@@ -931,6 +1003,14 @@ class UnavailableDistributorGateway implements DistributorGateway {
       _offline();
 
   @override
+  Future<void> adjustCashHandover({
+    required String handoverId,
+    required int amountFcfa,
+    required String reason,
+  }) async =>
+      _offline();
+
+  @override
   Future<GasProduct> saveProduct({
     String? id,
     required String distributorId,
@@ -1284,7 +1364,9 @@ class MockDistributorGateway implements DistributorGateway {
     DateTime? day,
   }) async {
     final depot = _requireOwn(distributorId);
-    final target = cashDayOf(day ?? DateTime.now());
+    final target = day == null
+        ? businessDayOf(DateTime.now())
+        : cashDayOf(day);
     return CashReconciliation.forDay(
       day: target,
       riders: _riders,
@@ -1293,6 +1375,30 @@ class MockDistributorGateway implements DistributorGateway {
       distributorId: distributorId,
       depotNames: {distributorId: depot.businessName},
     );
+  }
+
+  @override
+  Future<void> adjustCashHandover({
+    required String handoverId,
+    required int amountFcfa,
+    required String reason,
+  }) async {
+    final index = _handovers.indexWhere((row) => row.id == handoverId);
+    if (index < 0) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final current = _handovers[index];
+    var depotId = '';
+    for (final rider in _riders) {
+      if (rider.id == current.riderId) depotId = rider.distributorId;
+    }
+    final depot = _requireOwn(depotId);
+    final corrected =
+        current.corrected(amountFcfa, reason, by: depot.businessName);
+    if (corrected == null) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    _handovers[index] = corrected;
   }
 
   @override
@@ -1557,6 +1663,7 @@ class MockDistributorGateway implements DistributorGateway {
     return _replace(order.copyWith(
       status: next,
       rawStatus: next.id,
+      deliveredAt: next == OrderStatus.delivered ? DateTime.now() : null,
       paymentStatus: next == OrderStatus.delivered &&
               order.paymentMethod == PaymentMethod.cashOnDelivery
           ? PaymentStatus.paid

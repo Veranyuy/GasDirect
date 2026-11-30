@@ -39,6 +39,7 @@ Order _order({
   OrderStatus status = OrderStatus.delivered,
   PaymentMethod paymentMethod = PaymentMethod.cashOnDelivery,
   DateTime? createdAt,
+  DateTime? deliveredAt,
   int unitPriceFcfa = 7900,
   int deliveryFeeFcfa = 800,
 }) => Order(
@@ -65,6 +66,7 @@ Order _order({
   riderId: riderId ?? rider?.id,
   rider: rider,
   createdAt: createdAt ?? DateTime(2026, 11, 30, 10, 30),
+  deliveredAt: deliveredAt,
 );
 
 void main() {
@@ -113,6 +115,57 @@ void main() {
       expect(report.unassignedOrders, 1);
       expect(report.unassignedDueFcfa, 8700);
       expect(report.hasUnassigned, isTrue);
+    });
+
+    test('a delivery after midnight counts on the day it was delivered', () {
+      final report = CashReconciliation.forDay(
+        day: day,
+        riders: const [riderA],
+        orders: [
+          // 00:10 on 30 November in Douala, read as the UTC instant a row
+          // from Postgres carries.
+          _order(
+            id: 'crossed-midnight',
+            rider: riderA,
+            createdAt: DateTime.utc(2026, 11, 29, 22, 50),
+            deliveredAt: DateTime.utc(2026, 11, 29, 23, 10),
+          ),
+        ],
+      );
+
+      expect(report.lines.single.cashOrders, 1);
+      expect(report.lines.single.cashDueFcfa, 8700);
+      expect(report.unassignedOrders, 0);
+    });
+
+    test('a delivery that lands after the day belongs to the next day', () {
+      final report = CashReconciliation.forDay(
+        day: day,
+        riders: const [riderA],
+        orders: [
+          // 00:10 on 1 December in Douala.
+          _order(
+            id: 'delivered-next-day',
+            rider: riderA,
+            createdAt: DateTime.utc(2026, 11, 30, 22, 50),
+            deliveredAt: DateTime.utc(2026, 11, 30, 23, 10),
+          ),
+        ],
+      );
+
+      expect(report.isEmpty, isTrue);
+      expect(report.totalDueFcfa, 0);
+    });
+
+    test('an order without a delivery stamp keeps its creation day', () {
+      final report = CashReconciliation.forDay(
+        day: day,
+        riders: const [riderA],
+        orders: [_order(id: 'before-delivered-at', rider: riderA)],
+      );
+
+      expect(report.lines.single.cashOrders, 1);
+      expect(report.lines.single.cashDueFcfa, 8700);
     });
 
     test('a rider with no depot belongs to the depot being reconciled', () {
@@ -278,6 +331,377 @@ void main() {
     });
   });
 
+  group('Douala business day', () {
+    test('an instant is bucketed on its Douala day, not its UTC day', () {
+      // 23:10Z is already 00:10 the next day in Douala.
+      expect(
+        businessDayOf(DateTime.utc(2026, 11, 29, 23, 10)),
+        DateTime(2026, 11, 30),
+      );
+    });
+
+    test('the window for a day starts at 23:00Z the evening before', () {
+      final window = businessDayWindow(DateTime(2026, 11, 30));
+
+      expect(window.start, DateTime.utc(2026, 11, 29, 23));
+      expect(window.end, DateTime.utc(2026, 11, 30, 23));
+    });
+
+    test('a UTC-stamped delivery after local midnight is that day\'s cash', () {
+      final report = CashReconciliation.forDay(
+        day: DateTime(2026, 11, 30),
+        riders: const [riderA],
+        orders: [
+          _order(
+            id: 'utc-crossed-midnight',
+            rider: riderA,
+            createdAt: DateTime.utc(2026, 11, 29, 22, 30),
+            deliveredAt: DateTime.utc(2026, 11, 29, 23, 10),
+          ),
+        ],
+      );
+
+      expect(report.lines.single.cashOrders, 1);
+      expect(report.lines.single.cashDueFcfa, 8700);
+    });
+
+    test('a UTC-stamped delivery after Douala midnight is the next day', () {
+      final report = CashReconciliation.forDay(
+        day: DateTime(2026, 11, 30),
+        riders: const [riderA],
+        orders: [
+          _order(
+            id: 'utc-next-day',
+            rider: riderA,
+            createdAt: DateTime.utc(2026, 11, 30, 22, 30),
+            deliveredAt: DateTime.utc(2026, 11, 30, 23, 10),
+          ),
+        ],
+      );
+
+      expect(report.isEmpty, isTrue);
+    });
+  });
+
+  test('the cash card takes the business date the server counted', () {
+    final day = RiderCashDay.fromRpc({
+      'rider_id': 'rider-a',
+      'business_date': '2026-12-01',
+      'cash_due_fcfa': 8900,
+      'cash_orders': 1,
+      'handed_over_fcfa': null,
+    });
+    expect(day.day, DateTime(2026, 12, 1));
+  });
+
+  group('confirmed due', () {
+    test('a handover keeps the due it was measured against', () {
+      final day = RiderCashDay.fromRpc({
+        'rider_id': 'rider-a',
+        'business_date': '2026-11-30',
+        'cash_due_fcfa': 9800,
+        'cash_orders': 1,
+        'handed_over_fcfa': 8700,
+        'variance_fcfa': 0,
+        'due_fcfa': 8700,
+      });
+
+      expect(day.confirmedDueFcfa, 8700);
+      // The order was corrected after the handover: the live due moved, the
+      // stamped variance did not.
+      expect(day.cashDueFcfa, 9800);
+      expect(day.varianceFcfa, 0);
+      expect(day.dueDrifted, isTrue);
+    });
+
+    test('a handover whose due still matches has not drifted', () {
+      final day = RiderCashDay.fromRpc({
+        'rider_id': 'rider-a',
+        'business_date': '2026-11-30',
+        'cash_due_fcfa': 8700,
+        'cash_orders': 1,
+        'handed_over_fcfa': 8700,
+        'variance_fcfa': 0,
+        'due_fcfa': 8700,
+      });
+
+      expect(day.dueDrifted, isFalse);
+    });
+
+    test('a handover that settled no cash drifts when an order lands', () {
+      final report = CashReconciliation.forDay(
+        day: DateTime(2026, 11, 30),
+        riders: const [riderA],
+        orders: [_order(id: 'cash-a', rider: riderA)],
+        handovers: [
+          CashHandover(
+            riderId: riderA.id,
+            day: DateTime(2026, 11, 30),
+            amountFcfa: 0,
+            dueFcfa: 0,
+          ),
+        ],
+      );
+
+      expect(report.lines.single.confirmedDueFcfa, 0);
+      expect(report.lines.single.dueDrifted, isTrue);
+    });
+
+    test('an unconfirmed line never claims a drift', () {
+      final report = CashReconciliation.forDay(
+        day: DateTime(2026, 11, 30),
+        riders: const [riderA],
+        orders: [_order(id: 'cash-a', rider: riderA)],
+      );
+
+      expect(report.lines.single.dueDrifted, isFalse);
+    });
+
+    test('a depot line sees the due drift after an order is corrected', () {
+      final report = CashReconciliation.forDay(
+        day: DateTime(2026, 11, 30),
+        riders: const [riderA],
+        orders: [_order(id: 'cash-a', rider: riderA, unitPriceFcfa: 9000)],
+        handovers: [
+          CashHandover(
+            riderId: riderA.id,
+            day: DateTime(2026, 11, 30),
+            amountFcfa: 8000,
+            varianceFcfa: -700,
+            dueFcfa: 8700,
+          ),
+        ],
+      );
+
+      final line = report.lines.single;
+      expect(line.cashDueFcfa, 9800);
+      expect(line.confirmedDueFcfa, 8700);
+      expect(line.dueDrifted, isTrue);
+      expect(line.varianceFcfa, -700);
+      expect(line.bookedDueFcfa, 8700);
+    });
+
+    test('a drifted day totals against the stamped due', () {
+      final report = CashReconciliation.forDay(
+        day: DateTime(2026, 11, 30),
+        riders: const [riderA],
+        orders: [_order(id: 'cash-a', rider: riderA, unitPriceFcfa: 9000)],
+        handovers: [
+          CashHandover(
+            riderId: riderA.id,
+            day: DateTime(2026, 11, 30),
+            amountFcfa: 8000,
+            varianceFcfa: -700,
+            dueFcfa: 8700,
+          ),
+        ],
+      );
+
+      // The row reads live and says why; the total keeps the receipt, so the
+      // day's three figures still add up: handed minus due is the variance.
+      expect(report.lines.single.cashDueFcfa, 9800);
+      expect(report.totalDueFcfa, 8700);
+      expect(report.totalHandedOverFcfa, 8000);
+      expect(report.totalVarianceFcfa, -700);
+      expect(
+        report.totalHandedOverFcfa - report.totalDueFcfa,
+        report.totalVarianceFcfa,
+      );
+    });
+
+    test('a pending rider still counts at the live due', () {
+      final report = CashReconciliation.forDay(
+        day: DateTime(2026, 11, 30),
+        riders: const [riderA, riderB],
+        orders: [
+          _order(id: 'cash-a', rider: riderA, unitPriceFcfa: 9000),
+          _order(id: 'cash-b', rider: riderB),
+        ],
+        handovers: [
+          CashHandover(
+            riderId: riderA.id,
+            day: DateTime(2026, 11, 30),
+            amountFcfa: 8000,
+            varianceFcfa: -700,
+            dueFcfa: 8700,
+          ),
+        ],
+      );
+
+      expect(report.totalDueFcfa, 8700 + 8700);
+      expect(report.totalVarianceFcfa, -700);
+    });
+  });
+
+  group('handover corrections', () {
+    test('a receipt reads the corrections filed beside it', () {
+      final handover = CashHandover.fromJson({
+        'id': 'h-1',
+        'rider_id': riderA.id,
+        'business_date': '2026-11-30',
+        'amount_fcfa': 8000,
+        'variance_fcfa': -700,
+        'due_fcfa': 8700,
+        'order_count': 1,
+        'adjustments': [
+          {
+            'delta_fcfa': 500,
+            'reason': 'cash found in the till',
+            'adjusted_by_name': 'Limbe Coastal Gas',
+          },
+          {'delta_fcfa': -200, 'reason': 'change counted twice'},
+        ],
+      });
+
+      expect(handover.id, 'h-1');
+      expect(handover.isAdjusted, isTrue);
+      expect(handover.adjustments.first.by, 'Limbe Coastal Gas');
+      // A trail that names no signer reads the reason alone.
+      expect(handover.adjustments.last.by, isNull);
+      expect(handover.adjustedFcfa, 300);
+      // The receipt keeps what the rider filed; the depot holds filed + delta.
+      expect(handover.amountFcfa, 8000);
+      expect(handover.settledAmountFcfa, 8300);
+      expect(handover.settledVarianceFcfa, -400);
+    });
+
+    test('a trail read out of order still ends at the newest correction', () {
+      final handover = CashHandover.fromJson({
+        'id': 'h-1',
+        'rider_id': riderA.id,
+        'business_date': '2026-11-30',
+        'amount_fcfa': 8000,
+        'variance_fcfa': -700,
+        'due_fcfa': 8700,
+        'adjustments': [
+          {
+            'delta_fcfa': -200,
+            'reason': 'change counted twice',
+            'created_at': '2026-11-30T10:00:02Z',
+          },
+          {
+            'delta_fcfa': 500,
+            'reason': 'cash found in the till',
+            'created_at': '2026-11-30T10:00:01Z',
+          },
+        ],
+      });
+
+      expect(handover.adjustments.map((row) => row.reason), [
+        'cash found in the till',
+        'change counted twice',
+      ]);
+      expect(handover.adjustments.last.reason, 'change counted twice');
+      expect(handover.adjustedFcfa, 300);
+    });
+
+    test('a correction moves the handed figure and the variance together', () {
+      final report = CashReconciliation.forDay(
+        day: DateTime(2026, 11, 30),
+        riders: const [riderA],
+        orders: [_order(id: 'cash-a', rider: riderA)],
+        handovers: [
+          CashHandover(
+            id: 'h-1',
+            riderId: riderA.id,
+            day: DateTime(2026, 11, 30),
+            amountFcfa: 8000,
+            varianceFcfa: -700,
+            adjustments: const [
+              CashHandoverAdjustment(
+                deltaFcfa: 700,
+                reason: 'amount mistyped',
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final line = report.lines.single;
+      expect(line.handedOverFcfa, 8700);
+      expect(line.varianceFcfa, 0);
+      expect(line.varianceState, CashVarianceState.balanced);
+      expect(report.totalVarianceFcfa, 0);
+      expect(
+        report.totalHandedOverFcfa - report.totalDueFcfa,
+        report.totalVarianceFcfa,
+      );
+    });
+
+    test('the rider card reads the corrections on its receipt', () {
+      final day = RiderCashDay.fromRpc({
+        'rider_id': riderA.id,
+        'business_date': '2026-11-30',
+        'cash_due_fcfa': 8700,
+        'cash_orders': 1,
+        'handed_over_fcfa': 8000,
+        'variance_fcfa': -700,
+        'due_fcfa': 8700,
+        'adjustments': [
+          {'delta_fcfa': 800, 'reason': 'depot correction'},
+        ],
+      });
+
+      expect(day.handedOverFcfa, 8800);
+      expect(day.varianceFcfa, 100);
+      expect(day.varianceState, CashVarianceState.over);
+      expect(day.dueDrifted, isFalse);
+    });
+
+    test('a depot corrects a mistyped amount without rewriting it', () async {
+      final gateway = MockDistributorGateway(
+        ownerDistributorId: 'dep-limbe',
+        riders: const [riderB],
+        handovers: [
+          CashHandover(
+            id: 'handover-b',
+            riderId: riderB.id,
+            day: cashDayOf(DateTime.now()),
+            amountFcfa: 8000,
+            varianceFcfa: -700,
+            dueFcfa: 8700,
+          ),
+        ],
+      );
+
+      await gateway.adjustCashHandover(
+        handoverId: 'handover-b',
+        amountFcfa: 8700,
+        reason: 'amount mistyped at the depot',
+      );
+
+      final line = (await gateway.cashDay('dep-limbe')).lines.single;
+      expect(line.handover?.amountFcfa, 8000);
+      expect(line.handover?.adjustedFcfa, 700);
+      expect(line.handedOverFcfa, 8700);
+      expect(line.varianceFcfa, 0);
+      expect(
+        line.handover?.adjustments.single.reason,
+        'amount mistyped at the depot',
+      );
+      expect(
+        line.handover?.adjustments.single.by,
+        'Limbe Coastal Gas',
+      );
+    });
+  });
+
+  test('a correction needs another amount and a reason', () {
+    final handover = CashHandover(
+      riderId: riderA.id,
+      day: cashDayOf(DateTime.now()),
+      amountFcfa: 8000,
+      varianceFcfa: -700,
+      dueFcfa: 8700,
+    );
+
+    expect(handover.corrected(8000, 'same amount'), isNull);
+    expect(handover.corrected(8100, 'why'), isNull);
+    expect(handover.corrected(-100, 'a negative amount'), isNull);
+    expect(handover.corrected(8300, 'amount mistyped')?.settledAmountFcfa, 8300);
+    expect(handover.adjustments, isEmpty);
+  });
+
   group('MockRiderGateway cash day', () {
     test(
       'sums the rider own delivered cash and records one handover',
@@ -306,6 +730,7 @@ void main() {
           note: 'Short on change',
         );
         expect(handover.varianceFcfa, -700);
+        expect(handover.dueFcfa, 8700);
         expect(handover.orderCount, 1);
 
         final after = await gateway.cashDay();
@@ -394,6 +819,43 @@ void main() {
         ),
       );
     });
+  });
+
+  test('a depot reviews an earlier day and finds its receipt', () async {
+    final today = cashDayOf(DateTime.now());
+    final yesterday = today.subtract(const Duration(days: 1));
+    final gateway = MockDistributorGateway(
+      ownerDistributorId: 'dep-limbe',
+      riders: const [riderB],
+      orders: [
+        _order(
+          id: 'cash-yesterday',
+          rider: riderB,
+          distributorId: 'dep-limbe',
+          createdAt: yesterday.add(const Duration(hours: 10)),
+          deliveredAt: yesterday.add(const Duration(hours: 11)),
+        ),
+      ],
+      handovers: [
+        CashHandover(
+          id: 'handover-yesterday',
+          riderId: riderB.id,
+          day: yesterday,
+          amountFcfa: 8000,
+          varianceFcfa: -700,
+          dueFcfa: 8700,
+        ),
+      ],
+    );
+
+    final report = await gateway.cashDay('dep-limbe', day: yesterday);
+
+    expect(report.day, yesterday);
+    expect(report.lines.single.handover?.id, 'handover-yesterday');
+    expect(report.lines.single.isConfirmed, isTrue);
+    // Today's report does not carry yesterday's receipt.
+    final todayReport = await gateway.cashDay('dep-limbe');
+    expect(todayReport.lines, isEmpty);
   });
 
   group('MockAdminGateway cash day', () {
@@ -516,6 +978,43 @@ void main() {
       );
 
       expect(find.byKey(const ValueKey('cash-handover-card')), findsNothing);
+    });
+
+    testWidgets('says when the due moved after the handover', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final state = AppState(
+        riders: MockRiderGateway(profile: riderA),
+        demoMode: true,
+      );
+      final today = businessDayOf(DateTime.now());
+      final day = RiderCashDay(
+        day: today,
+        cashDueFcfa: 9800,
+        cashOrders: 1,
+        handover: CashHandover(
+          riderId: riderA.id,
+          day: today,
+          amountFcfa: 8700,
+          varianceFcfa: 0,
+          dueFcfa: 8700,
+        ),
+      );
+
+      await tester.pumpWidget(
+        GazScope(
+          state: state,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(body: CashHandoverCard(day: day)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('cash-due-drift')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

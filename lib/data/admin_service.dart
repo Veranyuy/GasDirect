@@ -11,6 +11,7 @@ import '../models/payment_method.dart';
 import '../models/payment_status.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
+import 'business_day.dart';
 import 'order_mapper.dart';
 
 /// Why an admin sign-in was refused.
@@ -41,12 +42,18 @@ class AdminAuthException implements Exception {
 class AdminActionException implements Exception {
   const AdminActionException(this.code);
 
-  /// `duplicate_email`, `super_admin_only`, `protected`, `unavailable`.
+  /// `duplicate_email`, `super_admin_only`, `protected`, `invalid`,
+  /// `forbidden`, `unavailable`.
   final String code;
 
   @override
   String toString() => 'AdminActionException($code)';
 }
+
+/// Each handover with the corrections signed onto it, so a receipt is read as
+/// filed plus its deltas in one query.
+const String _handoverSelect =
+    '*,adjustments:cash_handover_adjustments(delta_fcfa,reason,created_at,adjusted_by_name)';
 
 /// Admin Panel boundary.
 ///
@@ -78,6 +85,16 @@ abstract class AdminGateway {
   /// Every rider's cash position for [day], grouped by depot: delivered cash
   /// orders against the handover each rider confirmed.
   Future<CashReconciliation> cashDay({DateTime? day});
+
+  /// Signs a correction onto a confirmed handover: the receipt keeps the amount
+  /// the rider filed and the difference is recorded with [reason], so a mistyped
+  /// figure can be fixed without rewriting the day. The depot that owns the
+  /// receipt may do the same from its portal.
+  Future<void> adjustCashHandover({
+    required String handoverId,
+    required int amountFcfa,
+    required String reason,
+  });
 
   Future<List<GasProduct>> fetchProducts();
   Future<void> updateProductPrice(String id, int priceFcfa);
@@ -245,13 +262,17 @@ class SupabaseAdminGateway implements AdminGateway {
 
   @override
   Future<CashReconciliation> cashDay({DateTime? day}) async {
-    final target = cashDayOf(day ?? DateTime.now());
     try {
-      final orders = await fetchOrders(since: target);
+      // "Today" is the server's Douala day; a day the user picked is already a
+      // calendar date, so it needs no conversion.
+      final target = day == null
+          ? await serverBusinessDay(_client)
+          : cashDayOf(day);
+      final orders = await _deliveredOn(target);
       final roster = await fetchRiders();
       final handoverRows = await _client
           .from('cash_handovers')
-          .select()
+          .select(_handoverSelect)
           .eq('business_date', cashDateKey(target));
       final depotRows =
           await _client.from('distributors').select('id, business_name');
@@ -272,6 +293,57 @@ class SupabaseAdminGateway implements AdminGateway {
     } catch (error) {
       _fail(error);
     }
+  }
+
+  @override
+  Future<void> adjustCashHandover({
+    required String handoverId,
+    required int amountFcfa,
+    required String reason,
+  }) async {
+    final trimmed = reason.trim();
+    if (amountFcfa < 0 || trimmed.length < 4) {
+      throw const AdminActionException('invalid');
+    }
+    try {
+      // The function returns the receipt with its deltas applied; the caller
+      // reloads the day, so the model is never built from that other shape.
+      await _client.rpc(
+        'adjust_cash_handover',
+        params: {
+          'p_handover_id': handoverId,
+          'p_amount_fcfa': amountFcfa,
+          'p_reason': trimmed,
+        },
+      );
+    } on PostgrestException catch (error) {
+      debugPrint('GazDirect: cash correction refused (${error.code})');
+      throw AdminActionException(switch (error.code) {
+        '42501' => 'forbidden',
+        '22023' || 'P0002' => 'invalid',
+        _ => 'unavailable',
+      });
+    } catch (error) {
+      debugPrint('GazDirect: cash correction failed ($error)');
+      throw const AdminActionException('unavailable');
+    }
+  }
+
+  /// Every depot's orders delivered on [day]'s calendar day in Douala. Cash due
+  /// is read by delivery time, so a late-night order closed after midnight is
+  /// counted with the day its cash was collected, not the day it was placed.
+  ///
+  /// The window is the Douala day, not the phone's midnight: the two differ by
+  /// an hour, which is the hour the depot used to lose.
+  Future<List<Order>> _deliveredOn(DateTime day) async {
+    final window = businessDayWindow(day);
+    final rows = await _client
+        .from('orders')
+        .select(dispatchOrderSelect)
+        .gte('delivered_at', window.start.toIso8601String())
+        .lt('delivered_at', window.end.toIso8601String())
+        .order('delivered_at', ascending: true);
+    return [for (final row in rows) orderFromRow(row)];
   }
 
   @override
@@ -724,6 +796,13 @@ class UnavailableAdminGateway implements AdminGateway {
   Future<CashReconciliation> cashDay({DateTime? day}) async => _unavailable();
 
   @override
+  Future<void> adjustCashHandover({
+    required String handoverId,
+    required int amountFcfa,
+    required String reason,
+  }) async => _unavailable();
+
+  @override
   Future<List<GasProduct>> fetchProducts() async => _unavailable();
 
   @override
@@ -997,6 +1076,7 @@ class MockAdminGateway implements AdminGateway {
     return _replace(order.copyWith(
       status: next,
       rawStatus: next.id,
+      deliveredAt: next == OrderStatus.delivered ? DateTime.now() : null,
       paymentStatus: settlesCash ? PaymentStatus.paid : null,
     ));
   }
@@ -1013,11 +1093,32 @@ class MockAdminGateway implements AdminGateway {
   Future<CashReconciliation> cashDay({DateTime? day}) async {
     _requireAdmin();
     return CashReconciliation.forDay(
-      day: day ?? DateTime.now(),
+      day: day == null ? businessDayOf(DateTime.now()) : cashDayOf(day),
       riders: _riders,
       orders: _orders,
       handovers: _handovers,
     );
+  }
+
+  @override
+  Future<void> adjustCashHandover({
+    required String handoverId,
+    required int amountFcfa,
+    required String reason,
+  }) async {
+    _requireAdmin();
+    final index = _handovers.indexWhere((row) => row.id == handoverId);
+    final corrected = index < 0
+        ? null
+        : _handovers[index].corrected(
+            amountFcfa,
+            reason,
+            by: _signedIn?.email,
+          );
+    if (corrected == null) {
+      throw const AdminActionException('invalid');
+    }
+    _handovers[index] = corrected;
   }
 
   Order _replace(Order order) {

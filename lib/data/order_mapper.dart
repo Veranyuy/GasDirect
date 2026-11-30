@@ -49,6 +49,7 @@ Order orderFromRow(Map<String, dynamic> row) {
     riderId: row['rider_id'] as String?,
     createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
         DateTime.now(),
+    deliveredAt: DateTime.tryParse(row['delivered_at'] as String? ?? ''),
     rider: rider == null ? null : Rider.fromJson(rider),
     review: OrderReview.fromJson(row['review']),
     accessories: accessoryLinesFromJson(row['accessory_items']),
@@ -88,6 +89,7 @@ Order orderFromRiderJob(Map<String, dynamic> row) {
     riderId: row['rider_id'] as String?,
     createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
         DateTime.now(),
+    deliveredAt: DateTime.tryParse(row['delivered_at'] as String? ?? ''),
     accessories: accessoryLinesFromJson(row['accessory_items']),
   );
 }

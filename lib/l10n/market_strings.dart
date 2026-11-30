@@ -201,6 +201,7 @@ class MarketStrings {
   String get available => _s('Available', 'Disponible');
   String get hidden => _s('Hidden', 'Masqué');
   String get save => _s('Save', 'Enregistrer');
+  String get cancel => _s('Cancel', 'Annuler');
   String get saved => _s('Saved', 'Enregistré');
   String get saveFailed =>
       _s('Could not save — try again', 'Enregistrement impossible — réessayez');
@@ -326,9 +327,41 @@ class MarketStrings {
       _s('Short by $amount', 'Manque $amount');
   String cashOver(String amount) =>
       _s('Over by $amount', 'Excédent $amount');
-  String get noCashToday => _s(
-        'No cash activity today.',
-        'Aucune activité en espèces aujourd’hui.',
+  String cashDueChanged(String then, String now) => _s(
+    'Due recalculated: was $then, now $now',
+    'Dû recalculé : $then, maintenant $now',
+  );
+  String get cashAdjust => _s('Correct amount', 'Corriger le montant');
+  String get cashAdjustTitle =>
+      _s('Correct this handover', 'Corriger cette remise');
+  String get cashAdjustHelp => _s(
+        'The rider’s receipt is kept. The correction is recorded with your reason.',
+        'La remise du livreur est conservée. La correction est enregistrée avec votre motif.',
+      );
+  String get cashAdjustAmount =>
+      _s('Corrected amount (FCFA)', 'Montant corrigé (FCFA)');
+  String get cashAdjustReason => _s('Reason', 'Motif');
+  String get cashAdjustInvalid => _s(
+        'Enter a different amount and a reason of at least 4 characters.',
+        'Saisissez un montant différent et un motif d’au moins 4 caractères.',
+      );
+  String get cashAdjusted => _s('Handover corrected', 'Remise corrigée');
+  String cashCorrected(String was, String now, String reason, String? by) {
+    final signer = (by ?? '').trim();
+    return _s(
+      'Adjusted from $was to $now · $reason'
+          '${signer.isEmpty ? '' : ' · signed by $signer'}',
+      'Ajusté de $was à $now · $reason'
+          '${signer.isEmpty ? '' : ' · signé par $signer'}',
+    );
+  }
+  String get cashAdjustFailed => _s(
+        'Could not correct the handover',
+        'Correction de la remise impossible',
+      );
+  String noCashOn(String day) => _s(
+        'No cash activity on $day.',
+        'Aucune activité en espèces le $day.',
       );
   String get closeDepot => _s('Close depot', 'Fermer le dépôt');
   String get openDepot => _s('Open depot', 'Ouvrir le dépôt');

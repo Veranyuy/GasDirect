@@ -8,6 +8,8 @@ import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/format.dart';
 import '../../widgets/admin/admin_ui.dart';
+import '../../widgets/cash_adjustment_dialog.dart';
+import '../../widgets/cash_day_picker.dart';
 
 /// Today's trading figures, derived from the same order rows the queue shows.
 class AdminSalesTab extends StatefulWidget {
@@ -20,6 +22,14 @@ class AdminSalesTab extends StatefulWidget {
 class _AdminSalesTabState extends State<AdminSalesTab> {
   List<Order> _orders = const [];
   CashReconciliation? _cash;
+
+  /// The business day the cash section shows; null is the server's today.
+  DateTime? _day;
+
+  /// The server's today, kept apart from [_day] so the KPI cards do not move
+  /// when the cash section is pointed at an earlier day.
+  DateTime? _today;
+
   bool _loading = true;
   String? _error;
   bool _started = false;
@@ -39,10 +49,15 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
       _error = null;
     });
     try {
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final orders = await gateway.fetchOrders(since: today);
-      final cash = await gateway.cashDay(day: today);
+      // The cash report owns the day it shows: the server's Douala day, or the
+      // earlier day being reviewed. The order list stays on today's window —
+      // the KPI cards say "today" — and reads it from the server's day, not
+      // the phone's midnight.
+      final cash = await gateway.cashDay(day: _day);
+      if (_day == null) _today = cash.day;
+      final orders = await gateway.fetchOrders(
+        since: businessDayWindow(_today ?? cash.day).start,
+      );
       if (!mounted) return;
       setState(() {
         _orders = orders;
@@ -56,6 +71,58 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
         _loading = false;
         _error = error.toString();
       });
+    }
+  }
+
+  /// Reviews an earlier business day, so a receipt filed yesterday can still be
+  /// read and corrected from its own row.
+  Future<void> _pickDay() async {
+    final today = businessDayOf(DateTime.now());
+    final picked = await showCashDayPicker(
+      context: context,
+      initialDay: _cash?.day ?? today,
+    );
+    if (picked == null || !mounted) return;
+    setState(
+      () => _day = isSameCashDay(picked, today) ? null : cashDayOf(picked),
+    );
+    await _load();
+  }
+
+  /// Fixes a mistyped amount without touching the rider's receipt: the
+  /// correction is filed beside it with the reason the admin typed.
+  Future<void> _adjustHandover(RiderCashLine line) async {
+    final handover = line.handover;
+    if (handover == null) return;
+    final s = AdminStrings(GazScope.of(context).language);
+    final draft = await showCashAdjustmentDialog(
+      context: context,
+      title: s.cashAdjustTitle,
+      body: s.cashAdjustHelp,
+      amountLabel: s.cashAdjustAmount,
+      reasonLabel: s.cashAdjustReason,
+      invalidMessage: s.cashAdjustInvalid,
+      cancelLabel: s.cancel,
+      saveLabel: s.save,
+      amountFcfa: line.handedOverFcfa,
+    );
+    if (draft == null || !mounted) return;
+    try {
+      await GazScope.of(context).admin.adjustCashHandover(
+            handoverId: handover.id,
+            amountFcfa: draft.amountFcfa,
+            reason: draft.reason,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(s.cashAdjusted)));
+      await _load();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(s.cashAdjustFailed)));
     }
   }
 
@@ -123,7 +190,14 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
               },
             ),
             const SizedBox(height: 20),
-            AdminSectionHeader(title: s.cashTitle),
+            AdminSectionHeader(
+              title: s.cashTitle,
+              trailing: CashDayButton(
+                key: const ValueKey('admin-cash-day'),
+                day: _cash?.day ?? businessDayOf(DateTime.now()),
+                onPressed: _pickDay,
+              ),
+            ),
             Text(
               s.cashSubtitle,
               style: AppText.label.copyWith(color: AppColors.inkMuted),
@@ -131,7 +205,9 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
             const SizedBox(height: 10),
             if (_cash == null || _cash!.isEmpty)
               AdminEmptyView(
-                message: s.cashNoActivity,
+                message: s.cashNoActivityOn(
+                  cashDayLabel(_cash?.day ?? businessDayOf(DateTime.now())),
+                ),
                 icon: Icons.payments_outlined,
               )
             else ...[
@@ -184,7 +260,13 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
                       ),
                       const SizedBox(height: 6),
                       for (final line in entry.value)
-                        _AdminCashLine(line: line, strings: s),
+                        _AdminCashLine(
+                          line: line,
+                          strings: s,
+                          onAdjust: line.isConfirmed
+                              ? () => _adjustHandover(line)
+                              : null,
+                        ),
                     ],
                   ),
                 ),
@@ -277,13 +359,25 @@ class _CashTotal extends StatelessWidget {
 }
 
 class _AdminCashLine extends StatelessWidget {
-  const _AdminCashLine({required this.line, required this.strings});
+  const _AdminCashLine({
+    required this.line,
+    required this.strings,
+    this.onAdjust,
+  });
 
   final RiderCashLine line;
   final AdminStrings strings;
 
+  /// Opens the correction for a confirmed receipt. Null while the rider is
+  /// still to hand over.
+  final VoidCallback? onAdjust;
+
   @override
   Widget build(BuildContext context) {
+    final handover = line.handover;
+    final adjustments =
+        handover?.adjustments ?? const <CashHandoverAdjustment>[];
+    final adjustment = adjustments.isEmpty ? null : adjustments.last;
     final color = !line.isConfirmed
         ? AppColors.inkMuted
         : _varianceColor(line.varianceFcfa);
@@ -308,6 +402,49 @@ class _AdminCashLine extends StatelessWidget {
                   '${strings.cashHanded} ${fcfa(line.handedOverFcfa)}',
                   style: AppText.label.copyWith(fontSize: 10.5),
                 ),
+                if (line.dueDrifted)
+                  Text(
+                    strings.cashDueChanged(
+                      fcfa(line.confirmedDueFcfa),
+                      fcfa(line.cashDueFcfa),
+                    ),
+                    style: AppText.label.copyWith(
+                      fontSize: 10,
+                      color: const Color(0xFF8A5A00),
+                    ),
+                  ),
+                if (handover != null && adjustment != null)
+                  Text(
+                    strings.cashCorrected(
+                      fcfa(handover.amountFcfa),
+                      fcfa(line.handedOverFcfa),
+                      adjustment.reason,
+                      adjustment.by,
+                    ),
+                    style: AppText.label.copyWith(
+                      fontSize: 10,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                if (onAdjust != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      key: ValueKey('admin-cash-adjust-${line.riderId}'),
+                      onPressed: onAdjust,
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 26),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor: AppColors.inkMuted,
+                        textStyle: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      child: Text(strings.cashAdjust),
+                    ),
+                  ),
               ],
             ),
           ),

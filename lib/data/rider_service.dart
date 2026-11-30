@@ -109,8 +109,9 @@ abstract class RiderGateway {
   /// The rider's own cash due today and the handover they confirmed for it.
   Future<RiderCashDay> cashDay();
 
-  /// Records today's handover. The gateway computes the day's due and stores
-  /// the difference as the variance, so the client never decides it.
+  /// Records today's handover. The server stamps the business day, the day's
+  /// due and the difference as the variance, so the client only sends the
+  /// amount and never decides which day it is.
   Future<CashHandover> confirmCashHandover({
     required int amountFcfa,
     String? note,
@@ -266,6 +267,7 @@ class SupabaseRiderGateway implements RiderGateway {
     return order.copyWith(
       status: OrderStatus.delivered,
       rawStatus: 'delivered',
+      deliveredAt: DateTime.now(),
       // Matches the `orders_settle_cash` trigger on the server.
       paymentStatus: order.paymentMethod == PaymentMethod.cashOnDelivery
           ? PaymentStatus.paid
@@ -311,7 +313,7 @@ class SupabaseRiderGateway implements RiderGateway {
     try {
       final result = await _client.rpc('rider_cash_day');
       if (result is! List || result.isEmpty) {
-        return RiderCashDay(day: cashDayOf(DateTime.now()));
+        return RiderCashDay(day: businessDayOf(DateTime.now()));
       }
       return RiderCashDay.fromRpc(
         Map<String, dynamic>.from(result.first as Map),
@@ -329,7 +331,6 @@ class SupabaseRiderGateway implements RiderGateway {
   }) async {
     if (amountFcfa < 0) throw const RiderException(RiderFailure.invalid);
     final uid = _uid;
-    final day = cashDayOf(DateTime.now());
     try {
       final riderRows = await _client
           .from('riders')
@@ -339,11 +340,12 @@ class SupabaseRiderGateway implements RiderGateway {
       if (riderRows.isEmpty) {
         throw const RiderException(RiderFailure.notApproved);
       }
+      // No `business_date`: the column defaults to the day the server records
+      // the row, so a phone on the wrong day cannot file it against another.
       final row = await _client
           .from('cash_handovers')
           .insert({
             'rider_id': riderRows.first['id'],
-            'business_date': cashDateKey(day),
             'amount_fcfa': amountFcfa,
             if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
           })
@@ -491,6 +493,7 @@ class MockRiderGateway implements RiderGateway {
         next = order.copyWith(
           status: OrderStatus.delivered,
           rawStatus: 'delivered',
+          deliveredAt: DateTime.now(),
           paymentStatus: order.paymentMethod == PaymentMethod.cashOnDelivery
               ? PaymentStatus.paid
               : order.paymentStatus,
@@ -535,7 +538,7 @@ class MockRiderGateway implements RiderGateway {
   Future<RiderCashDay> cashDay() async {
     _requireApproved();
     final riderId = profile!.id;
-    final day = cashDayOf(DateTime.now());
+    final day = businessDayOf(DateTime.now());
     var due = 0;
     var orders = 0;
     for (final order in _orders) {
@@ -564,18 +567,19 @@ class MockRiderGateway implements RiderGateway {
   }) async {
     _requireApproved();
     if (amountFcfa < 0) throw const RiderException(RiderFailure.invalid);
-    final day = cashDayOf(DateTime.now());
     final riderId = profile!.id;
+    final position = await cashDay();
+    final day = position.day;
     final already = _handovers.any(
       (row) => row.riderId == riderId && isSameCashDay(row.day, day),
     );
     if (already) throw const RiderException(RiderFailure.rejected);
-    final position = await cashDay();
     final handover = CashHandover(
       riderId: riderId,
       day: day,
       amountFcfa: amountFcfa,
       varianceFcfa: amountFcfa - position.cashDueFcfa,
+      dueFcfa: position.cashDueFcfa,
       orderCount: position.cashOrders,
       note: note?.trim() ?? '',
       confirmedAt: DateTime.now(),

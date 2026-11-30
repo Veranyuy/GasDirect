@@ -76,6 +76,7 @@ class _CashHandoverCardState extends State<CashHandoverCard> {
     if (widget.day.isEmpty) return const SizedBox.shrink();
     final t = GazScope.of(context).t;
     final day = widget.day;
+    final handover = day.handover;
 
     final color = switch (day.varianceState) {
       CashVarianceState.balanced => AppColors.cashGreenDeep,
@@ -157,6 +158,53 @@ class _CashHandoverCardState extends State<CashHandoverCard> {
               ),
             ],
           ),
+          if (day.dueDrifted) ...[
+            const SizedBox(height: 8),
+            Row(
+              key: const ValueKey('cash-due-drift'),
+              children: [
+                const Icon(
+                  Icons.compare_arrows_rounded,
+                  size: 15,
+                  color: AppColors.inkMuted,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    t.riderCashDueChanged(
+                      fcfa(day.confirmedDueFcfa),
+                      fcfa(day.cashDueFcfa),
+                    ),
+                    style: AppText.label.copyWith(fontSize: 10.5, height: 1.35),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (handover != null && handover.isAdjusted) ...[
+            const SizedBox(height: 8),
+            Row(
+              key: const ValueKey('cash-handover-corrected'),
+              children: [
+                const Icon(
+                  Icons.edit_note_rounded,
+                  size: 15,
+                  color: AppColors.inkMuted,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    t.riderCashAdjusted(
+                      fcfa(handover.amountFcfa),
+                      fcfa(day.handedOverFcfa),
+                      handover.adjustments.last.reason,
+                    ),
+                    style: AppText.label.copyWith(fontSize: 10.5, height: 1.35),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           if (day.isConfirmed)
             Row(

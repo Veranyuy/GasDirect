@@ -152,6 +152,7 @@ set local role authenticated;
 
 do $$
 declare
+  v_day date;
   v_deliveries integer;
   v_summary_cash integer;
   v_due integer;
@@ -175,9 +176,17 @@ begin
       'delivery card cash is %, expected %', v_summary_cash, v_expected;
   end if;
 
-  select cash_due_fcfa, cash_orders
-    into v_due, v_due_orders
+  select business_date, cash_due_fcfa, cash_orders
+    into v_day, v_due, v_due_orders
     from public.rider_cash_day();
+
+  -- The card ships its own business date, and the app posts the handover to
+  -- this day instead of the phone's clock.
+  if v_day <> (now() at time zone 'Africa/Douala')::date then
+    raise exception
+      'cash card business date is %, expected the Douala day %',
+      v_day, (now() at time zone 'Africa/Douala')::date;
+  end if;
 
   -- The two cards are the disagreement this migration fixes: same day, same
   -- delivery time, so the same delivery and the same cash.
@@ -185,6 +194,77 @@ begin
     raise exception
       'cards disagree: delivery card %/% vs cash card %/%',
       v_deliveries, v_summary_cash, v_due_orders, v_due;
+  end if;
+end;
+$$;
+
+-- A handover settles only the day in progress: tomorrow in Douala is refused
+-- by the stamp trigger, and a past date by the rider's insert policy, so
+-- neither a phone on the wrong day nor a hand-crafted REST call can file a day
+-- that is not this one. The app sends no day at all, and the row lands on the
+-- day the server received it — the same day the card counted.
+do $$
+declare
+  v_rider uuid := '7b1d0000-0000-4000-8000-000000000002';
+  v_today date := (now() at time zone 'Africa/Douala')::date;
+  v_tomorrow date := v_today + 1;
+  v_yesterday date := v_today - 1;
+  v_day date;
+  v_due integer;
+  v_variance integer;
+begin
+  begin
+    insert into public.cash_handovers (rider_id, business_date, amount_fcfa)
+    values (v_rider, v_tomorrow, 0);
+    raise exception 'a handover for tomorrow was accepted';
+  exception
+    when sqlstate '22000' then
+      null;
+  end;
+
+  -- A past day is already settled (or was nobody's to re-file): the row would
+  -- burn the unique (rider_id, business_date) slot and stamp a variance the
+  -- depot never agreed to.
+  begin
+    insert into public.cash_handovers (rider_id, business_date, amount_fcfa)
+    values (v_rider, v_yesterday, 0);
+    raise exception 'a handover for yesterday was accepted';
+  exception
+    when insufficient_privilege then
+      null;
+  end;
+
+  insert into public.cash_handovers (rider_id, amount_fcfa)
+  values (v_rider, 0);
+
+  select business_date
+    into v_day
+    from public.cash_handovers
+   where rider_id = v_rider;
+
+  if v_day <> v_today then
+    raise exception
+      'a handover with no day was filed on %, expected the Douala day %',
+      v_day, v_today;
+  end if;
+
+  -- The row also records the due it was measured against, so a later order
+  -- correction reads as a drift instead of a card whose figures do not add up.
+  select due_fcfa, variance_fcfa
+    into v_due, v_variance
+    from public.cash_handovers
+   where rider_id = v_rider;
+
+  if v_due <> current_setting('gaztest.today_cash')::integer then
+    raise exception
+      'the handover stamped due %, expected the day''s %',
+      v_due, current_setting('gaztest.today_cash')::integer;
+  end if;
+
+  if v_variance <> 0 - v_due then
+    raise exception
+      'due % and variance % do not add up to the amount handed over',
+      v_due, v_variance;
   end if;
 end;
 $$;

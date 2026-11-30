@@ -741,6 +741,14 @@ class GazStrings {
       _s('Short by $amount', 'Manque $amount');
   String riderCashOver(String amount) =>
       _s('Over by $amount', 'Excédent $amount');
+  String riderCashDueChanged(String then, String now) => _s(
+    'Cash due was $then when you confirmed; it now reads $now.',
+    'Les espèces dues étaient $then à la confirmation ; elles sont maintenant $now.',
+  );
+  String riderCashAdjusted(String then, String now, String reason) => _s(
+    'The depot corrected this handover from $then to $now · $reason',
+    'Le dépôt a corrigé cette remise de $then à $now · $reason',
+  );
   String get riderCustomerLabel => _s('Customer', 'Client');
   String get riderCollectCash =>
       _s('Cash to collect', 'Espèces à encaisser');

@@ -44,9 +44,17 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261129181000 | `guest_order_rider()` reads the rider's live average and review count from `rider_ratings` |
 | 20261129190000 | account deletion: `delete_my_account()` removes the signed-in customer's orders, reviews and `auth.users` row, refusing while a delivery is active or for depot owners, riders and the admin team |
 | 20261129200000 | in-app order alerts: `orders_broadcast` also publishes to `depot:<uuid>` and `rider-orders:<uuid>` (events `depot_order` / `rider_order`) so the portal and rider workspace can alert and reload; payloads carry no phone numbers |
-| 20261130120000 | daily cash reconciliation: `cash_handovers` (one per rider and business day) whose trigger stamps the day's order count, variance and depot, plus `rider_cash_day()` for the rider's own card |
-| 20261130150000 | cash belongs to the delivery day: `orders.delivered_at`, stamped by a trigger and never sent by a client, is what the handover trigger and `rider_cash_day()` bucket in `Africa/Douala` |
-| 20261130160000 | one business day: `rider_day_summary()` and `distributor_earnings()` take "today" from `Africa/Douala` and count a delivery on `delivered_at`, so the rider's delivery and cash cards change over together at local midnight; the depot's week columns start on Monday in Douala and count money and commission on that same delivery day |
+| 20261130035234 | daily cash reconciliation: `cash_handovers` (one per rider and business day) whose trigger stamps the day's order count, variance and depot, plus `rider_cash_day()` for the rider's own card |
+| 20261130070406 | cash belongs to the delivery day: `orders.delivered_at`, stamped by a trigger and never sent by a client, is what the handover trigger and `rider_cash_day()` bucket in `Africa/Douala` |
+| 20261130080125 | one business day: `rider_day_summary()` and `distributor_earnings()` take "today" from `Africa/Douala` and count a delivery on `delivered_at`, so the rider's delivery and cash cards change over together at local midnight; the depot's week columns start on Monday in Douala and count money and commission on that same delivery day |
+| 20261130091204 | client business day: `cash_handovers.business_date` defaults to the day the server records the row, so the app posts no day instead of deriving one from the phone's clock and never has to ask for it first; `rider_cash_day()` returns that `business_date` so the card labels the day it counted, and the handover trigger refuses a future day |
+| 20261130091213 | server business day for the depot and admin cash reports: `business_day()` returns the `Africa/Douala` date, so `cashDay()` builds the day's `delivered_at` window from the server instead of the phone's clock |
+| 20261130091225 | rider handovers settle only the current day: the insert policy requires `business_date` to be today in Douala, so a direct REST call cannot pre-empt a past day's handover and its unique `(rider_id, business_date)` slot; the trigger's future-date guard stays as the backstop |
+| 20261130091950 | the handover records the due it settled: `cash_handovers.due_fcfa` is stamped by the same trigger as the variance, so `amount_fcfa - due_fcfa = variance_fcfa` always holds and a later order correction shows as a drift instead of a card whose figures do not add up; `rider_cash_day()` returns it so the rider's card can say the due moved |
+| 20261130095526 | a mis-typed handover is corrected instead of rewritten: `cash_handover_adjustments` holds a signed delta, its reason and who signed it beside the untouched receipt, `adjust_cash_handover()` files one for the depot that owns the receipt or an admin (nobody else) and returns the receipt with its deltas applied, and `rider_cash_day()` returns the deltas so the rider sees what the depot corrected |
+| 20261130095931 | corrections are stamped with `clock_timestamp()`, so two signed inside one transaction keep their order on the trail instead of sharing the transaction's start time |
+| 20261130100138 | the correction guard refuses a caller who owns no depot and is not an admin: comparing two null depots read as null, which let a rider correct their own receipt |
+| 20261130114734 | the correction trail names its signer: `cash_handover_adjustments.adjusted_by_name` keeps the depot's business name or the admin's email beside the uuid, so the depot and admin rows show who signed each correction |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
 `bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the
@@ -62,6 +70,7 @@ psql "$SUPABASE_DB_URL" -f supabase/tests/order_recovery.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/order_reviews.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/account_deletion.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/rider_day_summary.sql
+psql "$SUPABASE_DB_URL" -f supabase/tests/cash_adjustment.sql
 ```
 
 The two Edge Functions live in `../functions/`:
@@ -105,15 +114,16 @@ audit only — do not replay them on top of the baseline:
 | 20261127120429 | shop_catalog_images |
 | 20261127224300 | rider_mode_phone_dispatch |
 | 20261128032000 | cash_collected_on_delivery |
+| 20261130035317 | cash_rider_day_revoke_anon (SQL is in `20261130035234_daily_cash_reconciliation.sql`) |
 
 The first four (`products_realtime`, `wishlist`, `order_ratings`) belong to the
 earlier storefront this project inherited. They are not part of the GazDirect
 schema and were deliberately folded out of the baseline.
 
-The migration filenames in this directory use the versions above verbatim, so
-`supabase db push` against `yqbamwkshtofusdnsowy` finds nothing to apply. Four of
-them were first written under hand-picked timestamps and have been re-stamped to
-the versions the live project actually recorded, without changing their SQL:
+The migration filenames in this directory use the versions the live project
+recorded, so `supabase db push` against `yqbamwkshtofusdnsowy` finds nothing to
+apply. Several files were first written under hand-picked timestamps and have
+been re-stamped to the recorded version, without changing their SQL:
 
 | file | was |
 | --- | --- |
@@ -121,6 +131,13 @@ the versions the live project actually recorded, without changing their SQL:
 | 20261127103756_bocom_refill_price | 20261127150000 |
 | 20261127112306_admin_panel_roles | 20261127110000 |
 | 20261127120429_shop_catalog_images | 20261127140000 |
+| 20261130035234_daily_cash_reconciliation | 20261130120000 |
+| 20261130070406_delivery_time_cash_day | 20261130150000 |
+| 20261130080125_one_business_day | 20261130160000 |
+| 20261130091204_client_business_day | 20261130103000 |
+| 20261130091213_business_day_rpc | 20261130110000 |
+| 20261130091225_rider_handover_today_only | 20261130130000 |
+| 20261130091950_confirmed_cash_due | 20261130140000 |
 
 ## Deliberate differences from the live project
 
