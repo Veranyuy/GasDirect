@@ -82,6 +82,7 @@ void main() {
     final service = _FakeLocationService(() => completer.future);
     final state = AppState();
     await _openPin(tester, state, service);
+    expect(state.hasLocationFix, isFalse);
 
     await tester.tap(find.text('Use Present Location'));
     await tester.pump();
@@ -96,6 +97,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(service.calls, 1);
+    // The fix ranks the storefront immediately, before the pin is confirmed.
+    expect(state.hasLocationFix, isTrue);
+    expect(state.customerLatitude, closeTo(4.166, 0.0001));
+    expect(state.customerLongitude, closeTo(9.275, 0.0001));
+    // The delivery pin itself still waits for Confirm.
+    expect(state.latitude, closeTo(kDefaultLatitude, 0.0001));
     expect(find.text('Locating…'), findsNothing);
     expect(find.text('Great Soppo, Buea'), findsWidgets);
     expect(find.text('1,200 FCFA'), findsOneWidget);

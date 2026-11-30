@@ -237,7 +237,11 @@ class _MarketShelf extends StatelessWidget {
     final ranked = state.hasLocationFix &&
         listings.any(
           (listing) =>
-              listing.distanceKmFrom(state.latitude, state.longitude) != null,
+              listing.distanceKmFrom(
+                state.customerLatitude,
+                state.customerLongitude,
+              ) !=
+              null,
         );
 
     return Column(
@@ -325,7 +329,10 @@ class _DepotCard extends StatelessWidget {
     final strings = MarketStrings(state.language);
     final depot = listing.depot;
     final km = showDistance
-        ? listing.distanceKmFrom(state.latitude, state.longitude)
+        ? listing.distanceKmFrom(
+            state.customerLatitude,
+            state.customerLongitude,
+          )
         : null;
     final fromPrice = listing.fromPriceFcfa;
     final fee = listing.deliveryFeeFcfa;

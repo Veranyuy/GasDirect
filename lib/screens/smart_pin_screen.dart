@@ -149,6 +149,9 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
       final fix = await _location.currentPosition();
       if (!mounted) return;
       final covered = zoneForPin(zones, fix.latitude, fix.longitude) != null;
+      // Rank the storefront on the fix right away; confirming the pin only
+      // saves the address, so Home already has the distances when it returns.
+      state.applyLocationFix(fix.latitude, fix.longitude);
       setState(() {
         _locating = false;
         _latitude = fix.latitude;

@@ -160,6 +160,15 @@ class AppState extends ChangeNotifier {
   double _longitude = kDefaultLongitude;
   String _zoneName = kDefaultZoneName;
 
+  /// True only once a device fix or a confirmed pin supplied the coordinates.
+  /// The zone centre the app copies in on load is not the customer's location.
+  bool _locationConfirmed = false;
+
+  /// A device fix that resolved while the pin sheet was open, kept apart from
+  /// the delivery coordinates until the customer confirms the pin.
+  double? _fixLatitude;
+  double? _fixLongitude;
+
   Order? _activeOrder;
   bool _loading = false;
 
@@ -222,9 +231,15 @@ class AppState extends ChangeNotifier {
   double get latitude => _latitude;
   double get longitude => _longitude;
 
-  /// True once the pin carries a usable coordinate pair, which is what lets the
-  /// storefront rank depots by distance.
-  bool get hasLocationFix => _latitude != 0 || _longitude != 0;
+  /// Where the storefront measures distances from: a device fix that resolved
+  /// before the pin was confirmed wins over the saved delivery pin.
+  double get customerLatitude => _fixLatitude ?? _latitude;
+  double get customerLongitude => _fixLongitude ?? _longitude;
+
+  /// True once a device fix or a confirmed pin supplied real coordinates. The
+  /// zone centre seeded on load does not count, so until then the storefront
+  /// stays alphabetical and shows no distances.
+  bool get hasLocationFix => _fixLatitude != null || _locationConfirmed;
   String get zoneName => _zoneName;
   Order? get activeOrder => _activeOrder;
 
@@ -442,8 +457,8 @@ class AppState extends ChangeNotifier {
     ];
     return rankDepotsByDistance(
       scoped,
-      latitude: _latitude,
-      longitude: _longitude,
+      latitude: hasLocationFix ? customerLatitude : null,
+      longitude: hasLocationFix ? customerLongitude : null,
     );
   }
 
@@ -573,6 +588,10 @@ class AppState extends ChangeNotifier {
     _zoneName = zone.name;
     _latitude = zone.latitude;
     _longitude = zone.longitude;
+    // A zone centre is a fallback address, not the customer's position.
+    _locationConfirmed = false;
+    _fixLatitude = null;
+    _fixLongitude = null;
   }
 
   /// Drops the delivery details that belonged to the previous city.
@@ -581,6 +600,9 @@ class AppState extends ChangeNotifier {
     _landmark = '';
     _latitude = 0;
     _longitude = 0;
+    _locationConfirmed = false;
+    _fixLatitude = null;
+    _fixLongitude = null;
   }
 
   /// Approved depots in [city], for the rider application's depot picker.
@@ -1069,6 +1091,21 @@ class AppState extends ChangeNotifier {
     _latitude = latitude;
     _longitude = longitude;
     if (zoneName != null) _zoneName = zoneName;
+    // The confirmed pin is now the delivery location, so the live fix that
+    // ranked the storefront while the sheet was open is no longer needed.
+    _locationConfirmed = true;
+    _fixLatitude = null;
+    _fixLongitude = null;
+    notifyListeners();
+  }
+
+  /// Ranks the storefront on a device fix as soon as it resolves, before the
+  /// customer confirms the pin. The delivery coordinates stay untouched until
+  /// [confirmLocation], so cancelling the sheet keeps the saved address.
+  void applyLocationFix(double latitude, double longitude) {
+    if (latitude == 0 && longitude == 0) return;
+    _fixLatitude = latitude;
+    _fixLongitude = longitude;
     notifyListeners();
   }
 

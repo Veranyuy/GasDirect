@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gazdirect/data/distributor_service.dart';
 import 'package:gazdirect/data/gas_repository.dart';
@@ -18,6 +21,7 @@ import 'package:gazdirect/state/app_state.dart';
 import 'package:gazdirect/theme/app_theme.dart';
 import 'package:gazdirect/utils/depot_ranking.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// No national catalogue standing in for a depot's own prices.
 class _EmptyCatalogueRepository extends GasRepository {
@@ -341,6 +345,103 @@ void main() {
     expect(saved.logoUrl, market.uploadedDepotPhotos.last);
     expect(saved.logoUrl, isNot(first));
     expect(state.myDistributor?.logoUrl, saved.logoUrl);
+  });
+
+  test('a failed embed falls back to the plain approved-depot query', () async {
+    final selects = <String>[];
+    final client = MockClient((request) async {
+      final select = request.url.queryParameters['select'] ?? '';
+      selects.add(select);
+      if (select.contains('gas_products')) {
+        // PostgREST rejects an embed it cannot find in the schema cache.
+        return http.Response(
+          jsonEncode({
+            'code': 'PGRST200',
+            'details': 'Searched for a foreign key relationship.',
+            'hint': null,
+            'message': 'Could not find a relationship between '
+                "'distributors' and 'gas_products' in the schema cache",
+          }),
+          400,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }
+      return http.Response(
+        jsonEncode([
+          {
+            'id': 'dep-1',
+            'business_name': 'Akwa Gas Point',
+            'city': 'Douala',
+            'phone': '+237677451823',
+            'approval_status': 'approved',
+            'is_open': true,
+          },
+        ]),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+        request: request,
+      );
+    });
+    final gateway = SupabaseDistributorGateway(
+      client: SupabaseClient('http://127.0.0.1:54321', 'test-anon-key',
+          httpClient: client),
+    );
+
+    final listings = await gateway.listings(city: 'Douala');
+
+    expect(selects, hasLength(2));
+    expect(listings, hasLength(1));
+    expect(listings.single.depot.businessName, 'Akwa Gas Point');
+    expect(listings.single.fromPriceFcfa, isNull);
+    expect(listings.single.deliveryFeeFcfa, isNull);
+    expect(listings.single.points, isEmpty);
+  });
+
+  testWidgets('a zone centre copied on load is not a customer location',
+      (tester) async {
+    final market = MockDistributorGateway(
+      distributors: [
+        _depot(id: 'dep-near', name: 'Nearby Gas'),
+        _depot(id: 'dep-far', name: 'Far Gas'),
+      ],
+      products: const [],
+      shopItems: const [],
+      zones: const [
+        DeliveryZone(
+          id: 'z-near',
+          name: 'Akwa, Douala',
+          feeFcfa: 1200,
+          latitude: 4.05,
+          longitude: 9.70,
+          city: 'Douala',
+          distributorId: 'dep-near',
+        ),
+      ],
+    );
+    final state = AppState(
+      market: market,
+      repository: const _EmptyCatalogueRepository(),
+      demoMode: false,
+      mobileMoneyEnabled: false,
+    );
+    await state.loadMarketplace();
+    await state.setCity('Douala');
+    // The depot's zone centre was copied into the pin, but nobody has located
+    // the customer yet.
+    expect(state.hasLocationFix, isFalse);
+
+    await _pump(tester, state, const Scaffold(body: HomeScreen()));
+
+    expect(find.byKey(const ValueKey('depot-nearest-first')), findsNothing);
+    expect(find.byKey(const ValueKey('depot-distance-dep-near')), findsNothing);
+    // Alphabetical, not nearest first: "Far Gas" has no coordinates, so a
+    // distance ranking would put it last.
+    final farX =
+        tester.getTopLeft(find.byKey(const ValueKey('open-depot-dep-far'))).dx;
+    final nearX =
+        tester.getTopLeft(find.byKey(const ValueKey('open-depot-dep-near'))).dx;
+    expect(farX, lessThan(nearX));
   });
 }
 

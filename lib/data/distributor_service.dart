@@ -284,8 +284,17 @@ class SupabaseDistributorGateway implements DistributorGateway {
         .select(_listingSelect)
         .eq('approval_status', 'approved');
     final filtered = city == null ? query : query.eq('city', city);
-    final rows = await filtered.order('business_name', ascending: true);
-    return [for (final row in rows) DepotListing.fromJson(row)];
+    try {
+      final rows = await filtered.order('business_name', ascending: true);
+      return [for (final row in rows) DepotListing.fromJson(row)];
+    } catch (error) {
+      // A missing or renamed embed must not empty the shelf. The plain depot
+      // query still renders every card, just without the refill price, the
+      // delivery fee and the distance until the schema catches up.
+      debugPrint('GazDirect: storefront details unavailable ($error)');
+      final depots = await approved(city: city);
+      return [for (final depot in depots) DepotListing(depot: depot)];
+    }
   }
 
   @override
