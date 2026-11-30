@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/rider_service.dart';
 import '../l10n/gaz_strings.dart';
 import '../models/cash_reconciliation.dart';
 import '../models/order.dart';
+import '../models/order_alert.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
 import '../models/rider.dart';
@@ -35,13 +38,38 @@ class _RiderWorkspaceScreenState extends State<RiderWorkspaceScreen> {
   bool _busy = false;
   bool _started = false;
   String? _error;
+  StreamSubscription<OrderAlert>? _alerts;
+  AppState? _alertsState;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _bindAlerts();
     if (_started) return;
     _started = true;
     _load();
+  }
+
+  /// Follows the signed-in rider's own delivery topic while the workspace is
+  /// open: a new assignment or a cancellation is announced and reloaded.
+  void _bindAlerts() {
+    final state = GazScope.of(context);
+    if (identical(_alertsState, state)) return;
+    _alerts?.cancel();
+    _alertsState = state;
+    _alerts = state.orderAlerts
+        .where((alert) => alert.audience == OrderAudience.rider)
+        .listen((alert) {
+      if (!mounted) return;
+      _snack(state.t.orderAlertText(alert));
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _alerts?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {

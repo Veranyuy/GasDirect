@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../models/order_alert.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import 'home_screen.dart';
@@ -17,6 +20,8 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   int _index = 0;
   AppState? _state;
+  StreamSubscription<OrderAlert>? _alerts;
+  AppState? _alertsState;
   bool _promptScheduled = false;
   bool _promptShown = false;
 
@@ -35,10 +40,39 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       _state = state;
       state.addListener(_onStateChanged);
     }
+    if (!identical(_alertsState, state)) {
+      _alerts?.cancel();
+      _alertsState = state;
+      _alerts = state.orderAlerts
+          .where((alert) => alert.audience == OrderAudience.customer)
+          .listen(_showOrderAlert);
+    }
     _scheduleSurveyPrompt();
   }
 
   void _onStateChanged() => _scheduleSurveyPrompt();
+
+  /// The customer hears every status change of the order being tracked, with
+  /// one tap to open the Orders tab.
+  void _showOrderAlert(OrderAlert alert) {
+    if (!mounted) return;
+    final state = _state;
+    if (state == null) return;
+    final t = state.t;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(t.orderAlertText(alert)),
+          action: SnackBarAction(
+            label: t.orderAlertView,
+            onPressed: () {
+              if (mounted) setState(() => _index = 1);
+            },
+          ),
+        ),
+      );
+  }
 
   /// Waits for the splash's load to settle before deciding, so a returning
   /// customer with a saved survey or a skip is never prompted.
@@ -78,6 +112,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _alerts?.cancel();
     _state?.removeListener(_onStateChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../l10n/market_strings.dart';
 import '../../models/distributor.dart';
 import '../../models/order.dart';
+import '../../models/order_alert.dart';
 import '../../models/rider.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
@@ -26,11 +29,37 @@ class _PortalOrdersTabState extends State<PortalOrdersTab> {
   bool _loading = true;
   bool _failed = false;
   String? _busyOrderId;
+  StreamSubscription<OrderAlert>? _alerts;
+  AppState? _alertsState;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final state = GazScope.of(context);
+    if (identical(_alertsState, state)) return;
+    _alerts?.cancel();
+    _alertsState = state;
+    // New orders and cancellations arrive while the tab is open; the reload
+    // then shows the row the alert is about.
+    _alerts = state.orderAlerts
+        .where((alert) => alert.audience == OrderAudience.depot)
+        .listen((alert) {
+      if (!mounted) return;
+      _toast(state.t.orderAlertText(alert));
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _alerts?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {

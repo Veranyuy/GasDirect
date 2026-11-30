@@ -347,6 +347,44 @@ void main() {
     expect(state.myDistributor?.logoUrl, saved.logoUrl);
   });
 
+  test('a failed logo save deletes the photo it just uploaded', () async {
+    final market = _RefusingSetLogo(
+      distributors: const [],
+      products: const [],
+      shopItems: const [],
+      zones: const [],
+      ownerDistributorId: null,
+    );
+    final state = AppState(market: market, demoMode: true);
+    await state.loadMarketplace();
+    final photo = await _fakePhoto();
+    final applied = await state.applyAsDistributor(
+      const DistributorApplication(
+        businessName: 'Old Gas',
+        city: 'Buea',
+        neighborhood: 'Molyko',
+        depotAddress: 'Molyko',
+        phone: '677451823',
+        registrationNumber: 'RC/BUEA/2026-1',
+      ),
+      photoBytes: photo,
+    );
+    final first = applied.logoUrl!;
+    expect(market.deletedDepotPhotos, isEmpty);
+
+    market.failLogo = true;
+    await expectLater(
+      state.uploadDepotPhoto(await _fakePhoto()),
+      throwsA(isA<DistributorException>()),
+    );
+
+    // The row still shows the first photo, and the upload that could not be
+    // saved was removed rather than left behind in `depot-images`.
+    expect(market.uploadedDepotPhotos, hasLength(2));
+    expect(market.deletedDepotPhotos, [market.uploadedDepotPhotos.last]);
+    expect(state.myDistributor?.logoUrl, first);
+  });
+
   test('a failed embed falls back to the plain approved-depot query', () async {
     final selects = <String>[];
     final client = MockClient((request) async {
@@ -447,6 +485,28 @@ void main() {
 
 Future<Uint8List> _fakePhoto() async =>
     Uint8List.fromList(const [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);
+
+/// A backend whose `logo_url` write can be made to refuse after the upload
+/// landed.
+class _RefusingSetLogo extends MockDistributorGateway {
+  _RefusingSetLogo({
+    super.distributors,
+    super.products,
+    super.shopItems,
+    super.zones,
+    super.ownerDistributorId,
+  });
+
+  bool failLogo = false;
+
+  @override
+  Future<Distributor> setLogo(String id, String? url) async {
+    if (failLogo) {
+      throw const DistributorException(DistributorFailure.unavailable);
+    }
+    return super.setLogo(id, url);
+  }
+}
 
 /// A backend whose storage delete refuses; the row still moves on.
 class _RefusingDepotPhotoDelete extends MockDistributorGateway {

@@ -9,6 +9,8 @@ import '../widgets/cancel_order_action.dart';
 import '../widgets/payment_badge.dart';
 import '../widgets/rate_order_sheet.dart';
 import '../widgets/recover_order_sheet.dart';
+import '../widgets/refill_reminder_banner.dart';
+import '../widgets/reorder_order_action.dart';
 import 'tracking_screen.dart';
 
 class OrdersScreen extends StatelessWidget {
@@ -46,6 +48,18 @@ class OrdersScreen extends StatelessWidget {
               ],
             ),
           ),
+          if (state.refillReminder != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: RefillReminderBanner(
+                reminder: state.refillReminder!,
+                onReorder: () {
+                  final order = state.refillReminder?.order;
+                  if (order != null) reorderPastOrder(context, order);
+                },
+                onDismiss: state.dismissRefillReminder,
+              ),
+            ),
           Expanded(
             child: state.orders.isEmpty
                 ? Center(
@@ -275,6 +289,26 @@ class _OrderTile extends StatelessWidget {
                   ),
                 ),
                 child: Text(t.cancelOrder),
+              ),
+            ),
+          // Repeat a finished order in one tap, with checkout prefilled.
+          if (order.status.isClosed)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: ValueKey('orders-reorder-${order.id}'),
+                onPressed: () => reorderPastOrder(context, order),
+                icon: const Icon(Icons.replay_rounded, size: 17),
+                label: Text(t.reorder),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.flame,
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 36),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ),
           // The delivery is done and has its one review left to give.

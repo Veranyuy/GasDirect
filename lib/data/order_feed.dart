@@ -31,6 +31,25 @@ class OrderStatusEvent {
   final Rider? rider;
 }
 
+/// A change published to a depot or rider inbox topic.
+class OrderAlertEvent {
+  const OrderAlertEvent({
+    required this.orderId,
+    required this.status,
+    this.isNew = false,
+    this.riderAssigned = false,
+  });
+
+  final String orderId;
+  final OrderStatus status;
+
+  /// True on the insert broadcast: a brand-new order.
+  final bool isNew;
+
+  /// True when this change put the order on this rider.
+  final bool riderAssigned;
+}
+
 /// A live `riders` GPS fix.
 class RiderFix {
   const RiderFix({
@@ -63,9 +82,20 @@ class IncomingOrder {
 
 /// Realtime boundary so screens and [AppState] never touch a socket directly.
 abstract class OrderFeed {
+  const OrderFeed();
+
   Stream<OrderStatusEvent> watchOrder(String orderId);
 
   Stream<RiderFix> watchRider(String riderId);
+
+  /// Orders for one depot: a new order or any status change. A feed without
+  /// inbox topics simply never alerts, so test doubles stay small.
+  Stream<OrderAlertEvent> watchDepot(String distributorId) =>
+      const Stream<OrderAlertEvent>.empty();
+
+  /// Deliveries assigned to one rider: assignment or status change.
+  Stream<OrderAlertEvent> watchRiderOrders(String riderId) =>
+      const Stream<OrderAlertEvent>.empty();
 
   /// Every newly placed order (ops visibility only).
   Stream<IncomingOrder> incomingOrders();
@@ -74,7 +104,7 @@ abstract class OrderFeed {
 }
 
 /// Offline/demo feed: no events, so the app behaves like a static snapshot.
-class SilentOrderFeed implements OrderFeed {
+class SilentOrderFeed extends OrderFeed {
   const SilentOrderFeed();
 
   @override
@@ -184,6 +214,39 @@ class SupabaseOrderFeed implements OrderFeed {
     controller.onCancel = () => _close(channel);
     return controller.stream;
   }
+
+  /// Both inbox topics share one shape; only the topic and event name differ.
+  Stream<OrderAlertEvent> _inbox(String topic, String event) {
+    final controller = StreamController<OrderAlertEvent>.broadcast();
+    final channel = _open(topic);
+    channel.onBroadcast(
+      event: event,
+      callback: (message) {
+        if (controller.isClosed) return;
+        final payload = broadcastPayload(message);
+        final id = payload['order_id'] as String?;
+        if (id == null) return;
+        controller.add(
+          OrderAlertEvent(
+            orderId: id,
+            status: OrderStatus.fromId(payload['status'] as String?),
+            isNew: payload['is_new'] as bool? ?? false,
+            riderAssigned: payload['rider_assigned'] as bool? ?? false,
+          ),
+        );
+      },
+    ).subscribe();
+    controller.onCancel = () => _close(channel);
+    return controller.stream;
+  }
+
+  @override
+  Stream<OrderAlertEvent> watchDepot(String distributorId) =>
+      _inbox('depot:$distributorId', 'depot_order');
+
+  @override
+  Stream<OrderAlertEvent> watchRiderOrders(String riderId) =>
+      _inbox('rider-orders:$riderId', 'rider_order');
 
   @override
   Stream<IncomingOrder> incomingOrders() {

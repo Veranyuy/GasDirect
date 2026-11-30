@@ -20,7 +20,7 @@ import 'package:gazdirect/theme/app_theme.dart';
 import 'package:gazdirect/widgets/map_backdrop.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class _TestFeed implements OrderFeed {
+class _TestFeed extends OrderFeed {
   final orders = StreamController<OrderStatusEvent>.broadcast();
   final riders = StreamController<RiderFix>.broadcast();
   final dispatch = StreamController<IncomingOrder>.broadcast();

@@ -60,6 +60,14 @@ enum OrderStatus {
       };
 }
 
+/// The customer-facing `GD-XXXXXX` short code for an order id.
+String orderCodeFor(String id) {
+  if (id.startsWith('GD-')) return id;
+  final compact = id.replaceAll('-', '');
+  final short = compact.length >= 6 ? compact.substring(0, 6) : compact;
+  return 'GD-${short.toUpperCase()}';
+}
+
 /// Row shape for the `orders` table.
 class Order {
   const Order({
@@ -181,12 +189,7 @@ class Order {
   String get itemLabel => '$brand (${sizeKg.toStringAsFixed(1)} KG) x$quantity';
 
   /// Short human-readable reference. Supabase rows use UUID primary keys.
-  String get code {
-    if (id.startsWith('GD-')) return id;
-    final compact = id.replaceAll('-', '');
-    final short = compact.length >= 6 ? compact.substring(0, 6) : compact;
-    return 'GD-${short.toUpperCase()}';
-  }
+  String get code => orderCodeFor(id);
 
   /// Merge a realtime update without losing the rest of the row snapshot.
   Order copyWith({

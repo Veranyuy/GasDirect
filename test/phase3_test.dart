@@ -15,7 +15,7 @@ import 'package:gazdirect/state/app_state.dart';
 import 'package:gazdirect/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class TestOrderFeed implements OrderFeed {
+class TestOrderFeed extends OrderFeed {
   final orderController = StreamController<OrderStatusEvent>.broadcast();
   final riderController = StreamController<RiderFix>.broadcast();
   final dispatchController = StreamController<IncomingOrder>.broadcast();

@@ -17,6 +17,7 @@ import '../data/onboarding_store.dart';
 import '../data/order_feed.dart';
 import '../data/payment_prefs.dart';
 import '../data/payment_service.dart';
+import '../data/refill_reminder_store.dart';
 import '../data/rider_service.dart';
 import '../data/usage_survey_store.dart';
 import '../l10n/gaz_strings.dart';
@@ -27,9 +28,11 @@ import '../models/depot_listing.dart';
 import '../models/distributor.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
+import '../models/order_alert.dart';
 import '../models/order_review.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
+import '../models/refill_reminder.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
 import '../models/usage_survey.dart';
@@ -60,38 +63,44 @@ class AppState extends ChangeNotifier {
     this.language = AppLanguage.en,
     this.networkTimeout = const Duration(seconds: 15),
     this.orderTimeout = const Duration(seconds: 25),
-  })  : _demoMode = demoMode ?? kDebugMode,
-        mobileMoneyEnabled = mobileMoneyEnabled ?? kEnableMobileMoney,
-        _clock = clock ?? DateTime.now,
-        _paymentMethod = (mobileMoneyEnabled ?? kEnableMobileMoney)
-            ? PaymentMethod.mtnMomo
-            : PaymentMethod.cashOnDelivery,
-        _repository = repository ??
-            ((demoMode ?? kDebugMode)
-                ? const MockGasRepository()
-                : const UnavailableGasRepository()),
-        _feed = feed ?? const SilentOrderFeed(),
-        _dispatch = dispatch ??
-            ((demoMode ?? kDebugMode)
-                ? MockDispatchGateway()
-                : const UnavailableDispatchGateway()),
-        _payments = payments ??
-            ((demoMode ?? kDebugMode)
-                ? MockPaymentGateway()
-                : const OfflinePaymentGateway()),
-        _admin = admin ??
-            ((demoMode ?? kDebugMode)
-                ? MockAdminGateway()
-                : const UnavailableAdminGateway()),
-        _authGateway = auth ?? const OfflineAuthGateway(),
-        _riderGateway = riders ??
-            ((demoMode ?? kDebugMode)
-                ? MockRiderGateway()
-                : const UnavailableRiderGateway()),
-        _market = market ??
-            ((demoMode ?? kDebugMode)
-                ? MockDistributorGateway()
-                : const UnavailableDistributorGateway()) {
+  }) : _demoMode = demoMode ?? kDebugMode,
+       mobileMoneyEnabled = mobileMoneyEnabled ?? kEnableMobileMoney,
+       _clock = clock ?? DateTime.now,
+       _paymentMethod = (mobileMoneyEnabled ?? kEnableMobileMoney)
+           ? PaymentMethod.mtnMomo
+           : PaymentMethod.cashOnDelivery,
+       _repository =
+           repository ??
+           ((demoMode ?? kDebugMode)
+               ? const MockGasRepository()
+               : const UnavailableGasRepository()),
+       _feed = feed ?? const SilentOrderFeed(),
+       _dispatch =
+           dispatch ??
+           ((demoMode ?? kDebugMode)
+               ? MockDispatchGateway()
+               : const UnavailableDispatchGateway()),
+       _payments =
+           payments ??
+           ((demoMode ?? kDebugMode)
+               ? MockPaymentGateway()
+               : const OfflinePaymentGateway()),
+       _admin =
+           admin ??
+           ((demoMode ?? kDebugMode)
+               ? MockAdminGateway()
+               : const UnavailableAdminGateway()),
+       _authGateway = auth ?? const OfflineAuthGateway(),
+       _riderGateway =
+           riders ??
+           ((demoMode ?? kDebugMode)
+               ? MockRiderGateway()
+               : const UnavailableRiderGateway()),
+       _market =
+           market ??
+           ((demoMode ?? kDebugMode)
+               ? MockDistributorGateway()
+               : const UnavailableDistributorGateway()) {
     if (_demoMode) _seedDemoData();
     _paymentSub = _payments.settlements.listen(_applyPaymentResult);
   }
@@ -130,6 +139,10 @@ class AppState extends ChangeNotifier {
   /// Persisted when the customer skips the first-launch survey or switches it
   /// off later, so the prompt does not reappear on every launch.
   bool _usageSurveySkipped = false;
+
+  /// Day key the customer pushed the refill nudge away, so it waits until
+  /// tomorrow instead of reappearing on every rebuild.
+  String? _refillReminderDismissedOn;
 
   /// False until [load] settles, so the launch prompt waits for stored answers.
   bool _hasLoaded = false;
@@ -178,13 +191,28 @@ class AppState extends ChangeNotifier {
   StreamSubscription<OrderStatusEvent>? _orderSub;
   StreamSubscription<RiderFix>? _riderSub;
   StreamSubscription<PaymentResult>? _paymentSub;
+
+  /// Depot and rider inbox topics; each alerts its own audience while open.
+  StreamSubscription<OrderAlertEvent>? _depotInboxSub;
+  StreamSubscription<OrderAlertEvent>? _riderInboxSub;
+
+  /// In-app alerts. Push will mirror the same kinds later.
+  final StreamController<OrderAlert> _alertEvents =
+      StreamController<OrderAlert>.broadcast();
+
+  /// Drops a realtime frame that repeats a change already announced.
+  final Set<String> _sentAlerts = {};
+
+  String? _watchedDepotId;
+  String? _watchedRiderId;
   String? _dispatchError;
 
   /// The catalogue, zones and extras of the selected depot.
   ///
   /// Rows that predate the marketplace carry no depot, so an untagged
   /// catalogue still shows instead of an empty storefront.
-  List<GasProduct> get products => _scoped(_products, (row) => row.distributorId);
+  List<GasProduct> get products =>
+      _scoped(_products, (row) => row.distributorId);
   List<DeliveryZone> get zones => _scoped(_zones, (row) => row.distributorId);
   List<Order> get orders => _orders;
   List<ShopItem> get shopItems =>
@@ -206,10 +234,10 @@ class AppState extends ChangeNotifier {
 
   /// Snapshot of the cart, in catalogue order.
   List<AccessoryLine> get cartLines => [
-        for (final item in shopItems)
-          if ((_cart[item.id] ?? 0) > 0)
-            AccessoryLine.fromShopItem(item, _cart[item.id]!),
-      ];
+    for (final item in shopItems)
+      if ((_cart[item.id] ?? 0) > 0)
+        AccessoryLine.fromShopItem(item, _cart[item.id]!),
+  ];
 
   int get cartCount => _cart.values.fold(0, (sum, qty) => sum + qty);
   int get cartTotalFcfa =>
@@ -256,6 +284,24 @@ class AppState extends ChangeNotifier {
     final survey = _usageSurvey;
     if (survey == null) return null;
     return GasDepletion.estimate(survey, _clock());
+  }
+
+  /// The gauge-driven refill nudge; null once dismissed for the day, while
+  /// the gauge is healthy, or while a refill is already on its way.
+  RefillReminder? get refillReminder {
+    if (_refillReminderDismissedOn == RefillReminderStore.dayKey(_clock())) {
+      return null;
+    }
+    return RefillReminder.from(gasDepletion, _orders);
+  }
+
+  /// Puts the refill nudge away until tomorrow, not for this refill cycle.
+  Future<void> dismissRefillReminder() async {
+    final now = _clock();
+    if (_refillReminderDismissedOn == RefillReminderStore.dayKey(now)) return;
+    _refillReminderDismissedOn = RefillReminderStore.dayKey(now);
+    notifyListeners();
+    await RefillReminderStore.save(now);
   }
 
   /// Real figures for the profile card, from the orders loaded for this guest.
@@ -371,6 +417,7 @@ class AppState extends ChangeNotifier {
       debugPrint('GazDirect: rider profile unavailable ($error)');
     }
     _riderLoaded = true;
+    _watchRiderInbox();
     notifyListeners();
   }
 
@@ -379,6 +426,7 @@ class AppState extends ChangeNotifier {
     final rider = await _bounded(_riderGateway.apply(application));
     _myRider = rider;
     _riderLoaded = true;
+    _watchRiderInbox();
     notifyListeners();
     return rider;
   }
@@ -395,10 +443,9 @@ class AppState extends ChangeNotifier {
   Future<CashHandover> riderConfirmCashHandover({
     required int amountFcfa,
     String? note,
-  }) =>
-      _bounded(
-        _riderGateway.confirmCashHandover(amountFcfa: amountFcfa, note: note),
-      );
+  }) => _bounded(
+    _riderGateway.confirmCashHandover(amountFcfa: amountFcfa, note: note),
+  );
 
   /// Advances one of the rider's own deliveries; the last step also records
   /// the cash collected, matching the dispatch console.
@@ -443,9 +490,9 @@ class AppState extends ChangeNotifier {
   /// Every approved depot in [city], open or closed, so a closed depot still
   /// shows with its badge instead of vanishing.
   List<Distributor> get distributors => [
-        for (final depot in _allDistributors)
-          if (depot.isApproved && depot.city == _selectedCity) depot,
-      ];
+    for (final depot in _allDistributors)
+      if (depot.isApproved && depot.city == _selectedCity) depot,
+  ];
 
   /// The same depots as the storefront cards show them: closest first once the
   /// customer's location is known, alphabetical otherwise.
@@ -464,9 +511,9 @@ class AppState extends ChangeNotifier {
 
   /// Approved depots currently accepting orders in [city].
   List<Distributor> get openDistributors => [
-        for (final depot in distributors)
-          if (depot.isOpen) depot,
-      ];
+    for (final depot in distributors)
+      if (depot.isOpen) depot,
+  ];
 
   /// The depot whose catalogue, zones and extras the storefront shows.
   Distributor? get selectedDistributor {
@@ -631,6 +678,7 @@ class AppState extends ChangeNotifier {
       debugPrint('GazDirect: distributor profile unavailable ($error)');
     }
     _distributorLoaded = true;
+    _watchDepotInbox();
     notifyListeners();
   }
 
@@ -652,6 +700,7 @@ class AppState extends ChangeNotifier {
       }
     }
     _distributorLoaded = true;
+    _watchDepotInbox();
     // Refresh the shelf first: it reloads the owner's profile too, and this
     // fresh row is what must stand afterwards.
     await loadMarketplace();
@@ -700,7 +749,15 @@ class AppState extends ChangeNotifier {
     final url = await _bounded(
       _market.uploadDepotPhoto(distributorId: depot.id, bytes: bytes),
     );
-    final updated = await _bounded(_market.setLogo(depot.id, url));
+    final Distributor updated;
+    try {
+      updated = await _bounded(_market.setLogo(depot.id, url));
+    } catch (_) {
+      // The row still points at the old photo, so nothing will ever read the
+      // object just written: drop it instead of orphaning it in `depot-images`.
+      await _deleteDepotPhotoQuietly(depot.id, url);
+      rethrow;
+    }
     // Only once the new URL is stored: had saving it failed, the row would
     // still need the old object. The equality guard keeps a backend that
     // echoed the same URL from deleting the photo just saved.
@@ -754,14 +811,16 @@ class AppState extends ChangeNotifier {
     if (depot == null) {
       throw const DistributorException(DistributorFailure.notSignedIn);
     }
-    final updated = await _bounded(_market.updateProfile(
-      id: depot.id,
-      businessName: businessName,
-      neighborhood: neighborhood,
-      depotAddress: depotAddress,
-      phone: phone,
-      brandsCarried: brandsCarried,
-    ));
+    final updated = await _bounded(
+      _market.updateProfile(
+        id: depot.id,
+        businessName: businessName,
+        neighborhood: neighborhood,
+        depotAddress: depotAddress,
+        phone: phone,
+        brandsCarried: brandsCarried,
+      ),
+    );
     _myDistributor = updated;
     await loadMarketplace();
     return updated;
@@ -798,10 +857,7 @@ class AppState extends ChangeNotifier {
     required String email,
     required String password,
   }) async {
-    final account = await _authGateway.signIn(
-      email: email,
-      password: password,
-    );
+    final account = await _authGateway.signIn(email: email, password: password);
     await _rememberAccount(account);
     return account;
   }
@@ -866,6 +922,7 @@ class AppState extends ChangeNotifier {
     _riderLoaded = false;
     _myDistributor = null;
     _distributorLoaded = false;
+    _stopInboxes();
     notifyListeners();
     await SessionStore.clear();
   }
@@ -884,6 +941,7 @@ class AppState extends ChangeNotifier {
     _paymentPhone = '';
     _usageSurvey = null;
     _usageSurveySkipped = false;
+    _refillReminderDismissedOn = null;
     _orders = const [];
     _activeOrder = null;
     _cart.clear();
@@ -896,6 +954,7 @@ class AppState extends ChangeNotifier {
     await PaymentPrefs.clear();
     await UsageSurveyStore.clear();
     await UsageSurveyStore.clearSkipped();
+    await RefillReminderStore.clear();
     await OfflineCache.clear();
   }
 
@@ -921,11 +980,11 @@ class AppState extends ChangeNotifier {
       throw StateError('The gas catalogue is not loaded');
     }
     return catalogue.firstWhere(
-        (product) => product.id == _selectedProductId,
-        orElse: () => catalogue.firstWhere(
-          (product) => product.isLastOrdered,
-          orElse: () => catalogue.first,
-        ),
+      (product) => product.id == _selectedProductId,
+      orElse: () => catalogue.firstWhere(
+        (product) => product.isLastOrdered,
+        orElse: () => catalogue.first,
+      ),
     );
   }
 
@@ -962,6 +1021,10 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// Alerts about this customer's, depot's or rider's orders, emitted while
+  /// the surface that owns them is open.
+  Stream<OrderAlert> get orderAlerts => _alertEvents.stream;
+
   /// Called once by the splash screen; keeps saved data and flags offline
   /// when the link is down.
   Future<void> load() async {
@@ -973,16 +1036,19 @@ class AppState extends ChangeNotifier {
     _paymentPhone = await PaymentPrefs.load();
     _usageSurvey = await UsageSurveyStore.load();
     _usageSurveySkipped = await UsageSurveyStore.loadSkipped();
+    _refillReminderDismissedOn = await RefillReminderStore.load();
     _customerName = await CustomerProfile.loadName();
     _loading = true;
     notifyListeners();
     try {
-      final results = await _bounded(Future.wait([
-        _repository.fetchProducts(),
-        _repository.fetchZones(),
-        _repository.fetchOrders(),
-        _repository.fetchShopItems(),
-      ]));
+      final results = await _bounded(
+        Future.wait([
+          _repository.fetchProducts(),
+          _repository.fetchZones(),
+          _repository.fetchOrders(),
+          _repository.fetchShopItems(),
+        ]),
+      );
       final products = results[0] as List<GasProduct>;
       final zones = results[1] as List<DeliveryZone>;
       final orders = results[2] as List<Order>;
@@ -1222,11 +1288,7 @@ class AppState extends ChangeNotifier {
     }
     _paymentPhone = number;
     final result = await _payments
-        .initiate(
-          order: order,
-          method: order.paymentMethod,
-          phone: number,
-        )
+        .initiate(order: order, method: order.paymentMethod, phone: number)
         // A hung collection must fail into the retry card, not a spinner.
         .timeout(
           orderTimeout,
@@ -1248,6 +1310,103 @@ class AppState extends ChangeNotifier {
       'GazDirect payment: ${updated.code} -> ${updated.paymentStatus.id}',
     );
     notifyListeners();
+  }
+
+  /// One-tap reorder: fills the checkout draft from a past [order] — the same
+  /// cylinder, extras, landmark and payment method — and points checkout at
+  /// the depot that fulfilled it.
+  ///
+  /// Returns false when nothing on that order can be repeated (the depot no
+  /// longer sells it), leaving the current cart untouched.
+  Future<bool> reorderFrom(Order order) async {
+    final depot = _depotForOrder(order);
+    if (depot != null && depot.id != selectedDistributor?.id) {
+      await selectDistributor(depot);
+    }
+    final catalogue = products;
+    if (catalogue.isEmpty || zones.isEmpty) return false;
+
+    GasProduct? product;
+    for (final row in catalogue) {
+      if (row.id == order.productId) {
+        product = row;
+        break;
+      }
+    }
+    if (product == null) {
+      // A renamed SKU is still the same cylinder when brand and size match.
+      for (final row in catalogue) {
+        if (row.brand == order.brand && row.sizeKg == order.sizeKg) {
+          product = row;
+          break;
+        }
+      }
+    }
+    if (order.hasGas && product == null) return false;
+
+    // Extras repeat only while this depot still stocks them.
+    final stocked = shopItems;
+    _cart.clear();
+    for (final line in order.accessories) {
+      for (final item in stocked) {
+        if (item.id != line.itemId || !item.inStock) continue;
+        final wanted = line.quantity < 1 ? 1 : line.quantity;
+        _cart[item.id] = wanted > item.stockQty ? item.stockQty : wanted;
+        break;
+      }
+    }
+    if (!order.hasGas && _cart.isEmpty) return false;
+
+    _accessoriesOnly = !order.hasGas;
+    _selectedProductId = product?.id;
+    _quantity = order.hasGas && order.quantity > 0 ? order.quantity : 1;
+    if (order.landmark.trim().isNotEmpty) _landmark = order.landmark.trim();
+    final zone = _zoneForLabel(order.zoneName);
+    if (zone != null) {
+      _zoneName = zone.name;
+      final pinned = order.latitude != 0 || order.longitude != 0;
+      _latitude = pinned ? order.latitude : zone.latitude;
+      _longitude = pinned ? order.longitude : zone.longitude;
+      // Only an order with real coordinates pins the customer down; a zone
+      // centre fallback must not rank the storefront by distance.
+      _locationConfirmed = pinned;
+      _fixLatitude = null;
+      _fixLongitude = null;
+    }
+    selectPaymentMethod(order.paymentMethod);
+    if (_paymentPhone.isEmpty && order.customerPhone.isNotEmpty) {
+      _paymentPhone = order.customerPhone;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// The depot that fulfilled [order], when it is still in the marketplace.
+  Distributor? _depotForOrder(Order order) {
+    if (order.distributorId.isEmpty) return null;
+    for (final depot in _allDistributors) {
+      if (depot.id == order.distributorId) return depot;
+    }
+    return null;
+  }
+
+  /// Matches a stored zone label ("Molyko Zone") to the depot's zones.
+  DeliveryZone? _zoneForLabel(String label) {
+    final wanted = label
+        .toLowerCase()
+        .replaceAll(RegExp(r'\s+zone$'), '')
+        .trim();
+    if (wanted.isEmpty) return null;
+    for (final zone in zones) {
+      final full = zone.name.toLowerCase();
+      final neighborhood = full.split(',').first.trim();
+      if (wanted == neighborhood ||
+          wanted == full ||
+          full.startsWith('$wanted,')) {
+        return zone;
+      }
+    }
+    return null;
   }
 
   /// Re-orders the most recent cylinder with the saved delivery details.
@@ -1398,6 +1557,7 @@ class AppState extends ChangeNotifier {
     // keeps the badge off "Pay on Delivery" until the realtime frame lands.
     final updated = current.copyWith(
       status: OrderStatus.delivered,
+      deliveredAt: DateTime.now(),
       paymentStatus: current.paymentMethod == PaymentMethod.cashOnDelivery
           ? PaymentStatus.paid
           : null,
@@ -1451,12 +1611,14 @@ class AppState extends ChangeNotifier {
     String comment = '',
   }) async {
     final ratedRider = order.riderId == null ? null : riderRating;
-    await _bounded(_repository.submitReview(
-      orderId: order.id,
-      depotRating: depotRating,
-      riderRating: ratedRider,
-      comment: comment,
-    ));
+    await _bounded(
+      _repository.submitReview(
+        orderId: order.id,
+        depotRating: depotRating,
+        riderRating: ratedRider,
+        comment: comment,
+      ),
+    );
     final index = _orders.indexWhere((row) => row.id == order.id);
     if (index < 0) return;
     final review = OrderReview(
@@ -1517,11 +1679,13 @@ class AppState extends ChangeNotifier {
     _riderSub = null;
     if (rider == null) return;
     try {
-      _riderSub = _feed.watchRider(rider.id).listen(
-        _applyRiderFix,
-        onError: (Object error) =>
-            debugPrint('GazDirect: rider stream error ($error)'),
-      );
+      _riderSub = _feed
+          .watchRider(rider.id)
+          .listen(
+            _applyRiderFix,
+            onError: (Object error) =>
+                debugPrint('GazDirect: rider stream error ($error)'),
+          );
     } catch (error) {
       debugPrint('GazDirect: rider stream unavailable ($error)');
     }
@@ -1543,6 +1707,109 @@ class AppState extends ChangeNotifier {
     _riderSub = null;
   }
 
+  /// Follows the depot's own topic, so an open portal hears about new orders
+  /// and cancellations instead of waiting for a manual refresh.
+  void _watchDepotInbox() {
+    final depot = _myDistributor;
+    if (_watchedDepotId == depot?.id) return;
+    _depotInboxSub?.cancel();
+    _depotInboxSub = null;
+    _watchedDepotId = depot?.id;
+    if (depot == null) return;
+    try {
+      _depotInboxSub = _feed
+          .watchDepot(depot.id)
+          .listen(
+            _applyDepotEvent,
+            onError: (Object error) =>
+                debugPrint('GazDirect: depot inbox error ($error)'),
+          );
+    } catch (error) {
+      debugPrint('GazDirect: depot inbox unavailable ($error)');
+    }
+  }
+
+  /// The depot is alerted for what needs action or is final; intermediate
+  /// steps still reach the stream so the portal can reload its list.
+  void _applyDepotEvent(OrderAlertEvent event) {
+    final kind = event.isNew
+        ? OrderAlertKind.placed
+        : switch (event.status) {
+            OrderStatus.cancelled => OrderAlertKind.cancelled,
+            OrderStatus.delivered => OrderAlertKind.delivered,
+            _ => null,
+          };
+    if (kind == null) return;
+    _emitAlert(
+      OrderAlert(
+        orderId: event.orderId,
+        code: orderCodeFor(event.orderId),
+        audience: OrderAudience.depot,
+        kind: kind,
+        at: _clock(),
+      ),
+    );
+  }
+
+  /// Follows the rider's own topic once their profile is known.
+  void _watchRiderInbox() {
+    final rider = _myRider;
+    if (_watchedRiderId == rider?.id) return;
+    _riderInboxSub?.cancel();
+    _riderInboxSub = null;
+    _watchedRiderId = rider?.id;
+    if (rider == null) return;
+    try {
+      _riderInboxSub = _feed
+          .watchRiderOrders(rider.id)
+          .listen(
+            _applyRiderOrderEvent,
+            onError: (Object error) =>
+                debugPrint('GazDirect: rider inbox error ($error)'),
+          );
+    } catch (error) {
+      debugPrint('GazDirect: rider inbox unavailable ($error)');
+    }
+  }
+
+  /// A rider is alerted when a delivery is assigned or called off; their own
+  /// step changes still reach the stream so the workspace can reload.
+  void _applyRiderOrderEvent(OrderAlertEvent event) {
+    final kind = event.riderAssigned
+        ? OrderAlertKind.assigned
+        : event.status == OrderStatus.cancelled
+        ? OrderAlertKind.cancelled
+        : null;
+    if (kind == null) return;
+    _emitAlert(
+      OrderAlert(
+        orderId: event.orderId,
+        code: orderCodeFor(event.orderId),
+        audience: OrderAudience.rider,
+        kind: kind,
+        at: _clock(),
+      ),
+    );
+  }
+
+  /// Alerts are ephemeral: a replayed frame becomes one snackbar, not two.
+  void _emitAlert(OrderAlert alert) {
+    if (_sentAlerts.length > 200) _sentAlerts.clear();
+    if (!_sentAlerts.add(alert.id)) return;
+    if (_alertEvents.isClosed) return;
+    _alertEvents.add(alert);
+  }
+
+  void _stopInboxes() {
+    _depotInboxSub?.cancel();
+    _riderInboxSub?.cancel();
+    _depotInboxSub = null;
+    _riderInboxSub = null;
+    _watchedDepotId = null;
+    _watchedRiderId = null;
+    _sentAlerts.clear();
+  }
+
   void _applyStatusEvent(OrderStatusEvent event) {
     final index = _orders.indexWhere((order) => order.id == event.orderId);
     if (index < 0) return;
@@ -1554,9 +1821,21 @@ class AppState extends ChangeNotifier {
       isTracked: event.isTracked ?? current.isTracked,
     );
     _orders = List.of(_orders)..[index] = updated;
-    debugPrint(
-      'GazDirect live: ${updated.code} -> ${updated.status.id}',
-    );
+    if (event.status != current.status) {
+      final kind = OrderAlertKind.forStatus(updated.status);
+      if (kind != null) {
+        _emitAlert(
+          OrderAlert(
+            orderId: updated.id,
+            code: updated.code,
+            audience: OrderAudience.customer,
+            kind: kind,
+            at: _clock(),
+          ),
+        );
+      }
+    }
+    debugPrint('GazDirect live: ${updated.code} -> ${updated.status.id}');
 
     if (_activeOrder?.id == updated.id) {
       _activeOrder = updated.status.isActive ? updated : null;
@@ -1612,8 +1891,8 @@ class AppState extends ChangeNotifier {
       _dispatchError = _looksOffline(error)
           ? 'offline'
           : message.contains('locked')
-              ? 'locked'
-              : 'invalid';
+          ? 'locked'
+          : 'invalid';
       debugPrint('GazDirect: dispatch unlock failed ($error)');
       notifyListeners();
       return false;
@@ -1653,8 +1932,7 @@ class AppState extends ChangeNotifier {
     Order order,
     Rider rider, {
     bool? isTracked,
-  }) =>
-      _bounded(_dispatch.assignRider(order, rider, isTracked: isTracked));
+  }) => _bounded(_dispatch.assignRider(order, rider, isTracked: isTracked));
 
   /// The rider finishes a delivery from the console.
   ///
@@ -1674,19 +1952,20 @@ class AppState extends ChangeNotifier {
     required double latitude,
     required double longitude,
     bool? isOnline,
-  }) =>
-      _bounded(
-        _dispatch.updateRiderPosition(
-          rider,
-          latitude: latitude,
-          longitude: longitude,
-          isOnline: isOnline,
-        ),
-      );
+  }) => _bounded(
+    _dispatch.updateRiderPosition(
+      rider,
+      latitude: latitude,
+      longitude: longitude,
+      isOnline: isOnline,
+    ),
+  );
 
   @override
   void dispose() {
     _stopWatching();
+    _stopInboxes();
+    _alertEvents.close();
     _paymentSub?.cancel();
     _payments.dispose();
     _feed.dispose();
@@ -1696,7 +1975,7 @@ class AppState extends ChangeNotifier {
 
 class GazScope extends InheritedNotifier<AppState> {
   const GazScope({super.key, required AppState state, required super.child})
-      : super(notifier: state);
+    : super(notifier: state);
 
   static AppState of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<GazScope>();

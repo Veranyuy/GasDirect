@@ -1,5 +1,6 @@
 import '../models/location.dart';
 import '../models/order.dart';
+import '../models/order_alert.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
 import '../models/shop_item.dart';
@@ -47,6 +48,31 @@ class GazStrings {
   String get serviceCities => _s('Across Cameroon', 'Partout au Cameroun');
   String get cityBuea => 'Buea';
   String get cityLimbe => 'Limbe';
+
+  // Refill reminder + reorder ----------------------------------------------
+  String get refillReminderTitle =>
+      _s('Gas running low', 'Bientôt à court de gaz');
+  String refillReminderBody(int days) {
+    if (days <= 0) {
+      return _s(
+        'Your gauge estimate says this cylinder is empty — reorder to keep cooking.',
+        'Votre jauge estime que cette bouteille est vide — recommandez pour continuer à cuisiner.',
+      );
+    }
+    return _s(
+      'Your gauge estimate says about $days ${days == 1 ? 'day' : 'days'} of gas left.',
+      'Votre jauge estime qu’il reste environ $days ${days == 1 ? 'jour' : 'jours'} de gaz.',
+    );
+  }
+
+  String get refillReminderReorder =>
+      _s('Reorder last bottle', 'Recommander la dernière bouteille');
+  String get refillReminderLater => _s('Later', 'Plus tard');
+  String get reorder => _s('Reorder', 'Commander à nouveau');
+  String get reorderUnavailable => _s(
+        'This order can’t be repeated — that depot no longer sells these items.',
+        'Cette commande ne peut pas être répétée — ce dépôt ne vend plus ces articles.',
+      );
 
   // Connectivity -----------------------------------------------------------
   String get offlineBanner => _s(
@@ -371,6 +397,43 @@ class GazStrings {
         OrderStatus.delivered => _s('Delivered', 'Livrée'),
         OrderStatus.cancelled => _s('Cancelled', 'Annulée'),
       };
+
+  // In-app order alerts -----------------------------------------------------
+  String orderAlertText(OrderAlert alert) => switch (alert.kind) {
+        OrderAlertKind.placed => _s(
+            'New order ${alert.code} for your depot.',
+            'Nouvelle commande ${alert.code} pour votre dépôt.',
+          ),
+        OrderAlertKind.confirmed => _s(
+            'Order ${alert.code} is confirmed.',
+            'Commande ${alert.code} confirmée.',
+          ),
+        OrderAlertKind.pickedUp => _s(
+            'Order ${alert.code}: the rider picked it up.',
+            'Commande ${alert.code} : bouteille récupérée.',
+          ),
+        OrderAlertKind.onTheWay => _s(
+            'Order ${alert.code} is on the way.',
+            'Commande ${alert.code} en route.',
+          ),
+        OrderAlertKind.arrived => _s(
+            'Order ${alert.code}: the rider is at your gate.',
+            'Commande ${alert.code} : le livreur est à votre portail.',
+          ),
+        OrderAlertKind.delivered => _s(
+            'Order ${alert.code} delivered.',
+            'Commande ${alert.code} livrée.',
+          ),
+        OrderAlertKind.cancelled => _s(
+            'Order ${alert.code} was cancelled.',
+            'Commande ${alert.code} annulée.',
+          ),
+        OrderAlertKind.assigned => _s(
+            'Delivery ${alert.code} is assigned to you.',
+            'Livraison ${alert.code} qui vous est attribuée.',
+          ),
+      };
+  String get orderAlertView => _s('View', 'Voir');
 
   // Shop / accessories ----------------------------------------------------
   String get shopTitle => _s('Shop & Extras', 'Boutique & extras');
