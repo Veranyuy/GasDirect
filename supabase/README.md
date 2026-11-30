@@ -46,6 +46,11 @@ broadcast intentionally omits the rider's phone. Live rider GPS is published on
 `rider:<uuid>` only while that rider has an order that is not delivered or
 cancelled.
 
+Depots and riders also follow their own topics — `depot:<uuid>` with
+`depot_order` and `rider-orders:<uuid>` with `rider_order` — so an open portal
+or rider workspace can raise an in-app alert and reload. Those payloads carry
+the order id, status, neighbourhood, city and total, never a phone number.
+
 ## Password reset links
 
 Recovery emails return to a scheme the app owns:
