@@ -638,7 +638,8 @@ class AppState extends ChangeNotifier {
     return depot;
   }
 
-  /// Uploads a new shop-front photo and points `logo_url` at it.
+  /// Uploads a new shop-front photo, points `logo_url` at it and removes the
+  /// photo it replaced from `depot-images`.
   Future<Distributor> uploadDepotPhoto(Uint8List bytes) async {
     final depot = _myDistributor;
     if (depot == null) {
@@ -659,16 +660,9 @@ class AppState extends ChangeNotifier {
     }
     final url = depot.logoUrl?.trim() ?? '';
     if (url.isNotEmpty) {
-      try {
-        await _bounded(_market.deleteDepotPhoto(
-          distributorId: depot.id,
-          imageUrl: url,
-        ));
-      } catch (error) {
-        // Clear the row either way: a stale object must not keep showing.
-        debugPrint('GazDirect: depot photo delete failed ($error)');
-      }
+      await _deleteDepotPhotoQuietly(depot.id, url);
     }
+    // Clear the row either way: a stale object must not keep showing.
     final updated = await _bounded(_market.setLogo(depot.id, null));
     await loadMarketplace();
     _myDistributor = updated;
@@ -680,11 +674,36 @@ class AppState extends ChangeNotifier {
     Distributor depot,
     Uint8List bytes,
   ) async {
-    final url = await _bounded(_market.uploadDepotPhoto(
-      distributorId: depot.id,
-      bytes: bytes,
-    ));
-    return _bounded(_market.setLogo(depot.id, url));
+    final previous = depot.logoUrl?.trim() ?? '';
+    final url = await _bounded(
+      _market.uploadDepotPhoto(distributorId: depot.id, bytes: bytes),
+    );
+    final updated = await _bounded(_market.setLogo(depot.id, url));
+    // Only once the new URL is stored: had saving it failed, the row would
+    // still need the old object. The equality guard keeps a backend that
+    // echoed the same URL from deleting the photo just saved.
+    if (previous.isNotEmpty && previous != url) {
+      await _deleteDepotPhotoQuietly(depot.id, previous);
+    }
+    return updated;
+  }
+
+  /// Removes a depot photo no row points at any more. Best-effort by design: a
+  /// failed delete never fails or undoes the change that made it stale.
+  Future<void> _deleteDepotPhotoQuietly(
+    String distributorId,
+    String imageUrl,
+  ) async {
+    try {
+      await _bounded(
+        _market.deleteDepotPhoto(
+          distributorId: distributorId,
+          imageUrl: imageUrl,
+        ),
+      );
+    } catch (error) {
+      debugPrint('GazDirect: depot photo delete failed ($error)');
+    }
   }
 
   /// Opens or closes the depot to new orders.

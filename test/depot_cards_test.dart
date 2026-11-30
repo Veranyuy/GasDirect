@@ -248,7 +248,7 @@ void main() {
     expect(nearX, lessThan(farX));
   });
 
-  testWidgets('a photo picked on the application form is uploaded and stored',
+  testWidgets('a form photo is uploaded, and a replacement drops the old one',
       (tester) async {
     final market = MockDistributorGateway(
       distributors: const [],
@@ -296,8 +296,72 @@ void main() {
     expect(market.uploadedDepotPhotos, hasLength(1));
     expect(state.myDistributor?.logoUrl, market.uploadedDepotPhotos.single);
     expect(state.myDistributor?.logoUrl, contains('depot-images'));
+    // The first photo had nothing to replace, so nothing was deleted.
+    expect(market.deletedDepotPhotos, isEmpty);
+
+    // Saving a replacement drops the object it replaced, exactly as the
+    // profile dialog's upload does, so `depot-images` keeps no orphan.
+    final first = market.uploadedDepotPhotos.single;
+    await state.uploadDepotPhoto(await _fakePhoto());
+
+    expect(market.uploadedDepotPhotos, hasLength(2));
+    expect(market.deletedDepotPhotos, [first]);
+    expect(state.myDistributor?.logoUrl, market.uploadedDepotPhotos.last);
+  });
+
+  test('a failed delete of the replaced photo keeps the new one', () async {
+    final market = _RefusingDepotPhotoDelete(
+      distributors: const [],
+      products: const [],
+      shopItems: const [],
+      zones: const [],
+      ownerDistributorId: null,
+    );
+    final state = AppState(market: market, demoMode: true);
+    await state.loadMarketplace();
+    final photo = await _fakePhoto();
+    final applied = await state.applyAsDistributor(
+      const DistributorApplication(
+        businessName: 'Old Gas',
+        city: 'Buea',
+        neighborhood: 'Molyko',
+        depotAddress: 'Molyko',
+        phone: '677451823',
+        registrationNumber: 'RC/BUEA/2026-1',
+      ),
+      photoBytes: photo,
+    );
+    final first = applied.logoUrl!;
+    expect(first, contains('depot-images'));
+
+    // The profile dialog's path: the storage delete refuses, yet the new photo
+    // is saved and the row points at it.
+    final saved = await state.uploadDepotPhoto(photo);
+
+    expect(saved.logoUrl, market.uploadedDepotPhotos.last);
+    expect(saved.logoUrl, isNot(first));
+    expect(state.myDistributor?.logoUrl, saved.logoUrl);
   });
 }
 
 Future<Uint8List> _fakePhoto() async =>
     Uint8List.fromList(const [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);
+
+/// A backend whose storage delete refuses; the row still moves on.
+class _RefusingDepotPhotoDelete extends MockDistributorGateway {
+  _RefusingDepotPhotoDelete({
+    super.distributors,
+    super.products,
+    super.shopItems,
+    super.zones,
+    super.ownerDistributorId,
+  });
+
+  @override
+  Future<void> deleteDepotPhoto({
+    required String distributorId,
+    required String imageUrl,
+  }) async {
+    throw const DistributorException(DistributorFailure.unavailable);
+  }
+}
