@@ -2,6 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
+/// The `orders.payment_method` values settled in cash on delivery.
+///
+/// The app writes `cash_on_delivery`; `cash` is the alias the column has always
+/// accepted, so a cash report asks for both rather than reading every order and
+/// discarding the mobile-money rows in Dart.
+const List<String> kCashPaymentMethodIds = <String>[
+  'cash_on_delivery',
+  'cash',
+];
+
 /// Payment options offered at checkout. Maps 1:1 to an `orders.payment_method`
 /// text column in Supabase.
 enum PaymentMethod {

@@ -300,13 +300,12 @@ class AdminStrings {
         'Saisissez un montant différent et un motif d’au moins 4 caractères.',
       );
   String get cashAdjusted => _s('Handover corrected', 'Remise corrigée');
-  String cashCorrected(String was, String now, String reason, String? by) {
+  String get cashCorrections => _s('Corrections', 'Corrections');
+  String cashAdjustmentLine(String delta, String reason, String? by) {
     final signer = (by ?? '').trim();
     return _s(
-      'Adjusted from $was to $now · $reason'
-          '${signer.isEmpty ? '' : ' · signed by $signer'}',
-      'Ajusté de $was à $now · $reason'
-          '${signer.isEmpty ? '' : ' · signé par $signer'}',
+      '$delta · $reason${signer.isEmpty ? '' : ' · signed by $signer'}',
+      '$delta · $reason${signer.isEmpty ? '' : ' · signé par $signer'}',
     );
   }
   String get cashAdjustFailed => _s(
@@ -317,7 +316,27 @@ class AdminStrings {
         'No cash activity on $day.',
         'Aucune activité en espèces le $day.',
       );
+  String cashOpenDays(int count) =>
+      _s('Open days · $count', 'Jours ouverts · $count');
+  String get cashOpenDaysTitle =>
+      _s('Earlier days still open', 'Jours antérieurs non soldés');
+  String get cashOpenDaysHelp => _s(
+        'Cash delivered on these days has not been confirmed by its rider yet.',
+        'L’espèces livrée ces jours-là n’a pas encore été confirmée par son livreur.',
+      );
+  String cashOpenDayLine(String amount, int riders) =>
+      _s('$amount · $riders riders', '$amount · $riders livreurs');
   String get cashUnassigned => _s('No depot', 'Sans dépôt');
+  String get cashConfirmedDue => _s('Confirmed due', 'Dû confirmé');
+  String get cashPendingDue => _s('Still to confirm', 'Encore à confirmer');
+  String get cashTotalsEquation => _s(
+        'Handed over − confirmed due = variance',
+        'Remis − dû confirmé = écart',
+      );
+  String get cashNotHandedOver => _s(
+        'Still to confirm and riderless cash have no receipt, so they are not in the variance.',
+        'L’encore à confirmer et les espèces sans livreur n’ont pas de remise : ils ne sont pas dans l’écart.',
+      );
 
   // Team --------------------------------------------------------------------
   String get teamSuperOnly =>

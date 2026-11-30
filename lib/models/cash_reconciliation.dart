@@ -148,6 +148,7 @@ class CashHandover {
     int? dueFcfa,
     this.orderCount = 0,
     this.note = '',
+    this.distributorId = '',
     this.adjustments = const <CashHandoverAdjustment>[],
     this.confirmedAt,
   }) : dueFcfa = dueFcfa ?? amountFcfa - varianceFcfa;
@@ -159,6 +160,13 @@ class CashHandover {
 
   final String riderId;
   final DateTime day;
+
+  /// The depot the receipt was filed against, when the row carries it.
+  ///
+  /// A receipt can outlive the rider's place on the roster, and then there is
+  /// no rider row left to read a depot from: this is what keeps it in the right
+  /// depot's section instead of among the rows nobody claimed.
+  final String distributorId;
 
   /// Cash the rider said they handed over, as filed. A correction signed later
   /// is kept apart in [adjustments] and read through [settledAmountFcfa], so
@@ -219,6 +227,7 @@ class CashHandover {
       dueFcfa: dueFcfa,
       orderCount: orderCount,
       note: note,
+      distributorId: distributorId,
       adjustments: [
         ...adjustments,
         CashHandoverAdjustment(
@@ -241,6 +250,7 @@ class CashHandover {
     dueFcfa: (json['due_fcfa'] as num?)?.toInt(),
     orderCount: (json['order_count'] as num?)?.toInt() ?? 0,
     note: json['note'] as String? ?? '',
+    distributorId: json['distributor_id'] as String? ?? '',
     adjustments: _adjustmentsFrom(json['adjustments']),
     confirmedAt: DateTime.tryParse(json['confirmed_at'] as String? ?? ''),
   );
@@ -373,6 +383,33 @@ class RiderCashDay with CashPosition {
   }
 }
 
+/// One earlier business day whose cash was never confirmed, as the depot's and
+/// the platform's backlog query reports it.
+class OpenCashDay {
+  const OpenCashDay({
+    required this.day,
+    this.cashDueFcfa = 0,
+    this.cashOrders = 0,
+    this.ridersPending = 0,
+  });
+
+  final DateTime day;
+
+  /// Cash delivered on [day] whose rider has not confirmed a handover.
+  final int cashDueFcfa;
+  final int cashOrders;
+
+  /// Riders still to hand that day's cash over.
+  final int ridersPending;
+
+  factory OpenCashDay.fromJson(Map<String, dynamic> json) => OpenCashDay(
+    day: _parseDay(json['business_date']),
+    cashDueFcfa: (json['cash_due_fcfa'] as num?)?.toInt() ?? 0,
+    cashOrders: (json['cash_orders'] as num?)?.toInt() ?? 0,
+    ridersPending: (json['riders_pending'] as num?)?.toInt() ?? 0,
+  );
+}
+
 /// Every rider's cash for one business day, for a depot or the platform.
 class CashReconciliation {
   CashReconciliation({
@@ -405,15 +442,30 @@ class CashReconciliation {
       if (line.varianceState == CashVarianceState.short) line,
   ];
 
-  /// The day's due: each confirmed handover's stamped due, plus the live due of
-  /// the riders still to hand over and the cash with no rider.
+  /// The due of the confirmed handovers: what their receipts were stamped
+  /// against when they were signed.
   ///
-  /// Summing the live due instead would move the depot's total when an order is
-  /// corrected after the cash was agreed, while the variance stayed stamped, so
-  /// a drifted day would stop adding up at the top of the report.
+  /// This is the figure [totalHandedOverFcfa] subtracts from, so
+  /// `handed - confirmedDue = totalVariance` always holds, even on a day whose
+  /// live due moved after confirmation: the receipt settled the stamped due.
+  int get confirmedDueFcfa => lines
+      .where((line) => line.isConfirmed)
+      .fold(0, (sum, line) => sum + line.bookedDueFcfa);
+
+  /// Cash still to hand over: the live due of riders without a receipt yet.
+  /// Nothing has been handed against it, so it is outside the variance.
+  int get pendingDueFcfa => lines
+      .where((line) => !line.isConfirmed)
+      .fold(0, (sum, line) => sum + line.cashDueFcfa);
+
+  /// The day's whole due: [confirmedDueFcfa], [pendingDueFcfa] and the cash
+  /// with no rider.
+  ///
+  /// Only the confirmed part subtracts: summing the live due into one figure
+  /// and the variance into another leaves two totals that cannot add up, which
+  /// is why the report reads them as separate parts.
   int get totalDueFcfa =>
-      lines.fold(0, (sum, line) => sum + line.bookedDueFcfa) +
-      unassignedDueFcfa;
+      confirmedDueFcfa + pendingDueFcfa + unassignedDueFcfa;
 
   int get totalHandedOverFcfa =>
       lines.fold(0, (sum, line) => sum + line.handedOverFcfa);
@@ -439,6 +491,48 @@ class CashReconciliation {
       groups.putIfAbsent(key, () => <RiderCashLine>[]).add(line);
     }
     return groups;
+  }
+
+  /// The backlog the database function `open_cash_days()` returns, derived the
+  /// same way from orders and handovers so the demo backend answers the depot
+  /// and admin views exactly as production does.
+  ///
+  /// Today is not listed: the day's cash is expected to be open until it is
+  /// handed over, and the report already opens on today. Cash with no rider is
+  /// not a rider's backlog either — it is the report's unassigned line.
+  static List<OpenCashDay> openDays({
+    required DateTime today,
+    required Iterable<Rider> riders,
+    required Iterable<Order> orders,
+    Iterable<CashHandover> handovers = const <CashHandover>[],
+    String? distributorId,
+    int days = 14,
+  }) {
+    final open = <OpenCashDay>[];
+    for (var back = 1; back <= days; back++) {
+      final day = DateTime(today.year, today.month, today.day - back);
+      final report = CashReconciliation.forDay(
+        day: day,
+        riders: riders,
+        orders: orders,
+        handovers: handovers,
+        distributorId: distributorId,
+      );
+      final pending = report.unconfirmed;
+      if (pending.isEmpty) continue;
+      open.add(
+        OpenCashDay(
+          day: report.day,
+          cashDueFcfa: pending.fold(
+            0,
+            (sum, line) => sum + line.cashDueFcfa,
+          ),
+          cashOrders: pending.fold(0, (sum, line) => sum + line.cashOrders),
+          ridersPending: pending.length,
+        ),
+      );
+    }
+    return open;
   }
 
   /// Builds the day's report from orders, riders and confirmed handovers.
@@ -515,6 +609,7 @@ class CashReconciliation {
     // their day is included even without a rider row.
     for (final entry in due.entries) {
       if (seen.contains(entry.key)) continue;
+      seen.add(entry.key);
       rows.add(
         RiderCashLine(
           riderId: entry.key,
@@ -524,6 +619,27 @@ class CashReconciliation {
           cashDueFcfa: entry.value,
           cashOrders: counts[entry.key] ?? 0,
           handover: handoverFor[entry.key],
+        ),
+      );
+    }
+
+    // A confirmed receipt is the depot's record of cash it holds, so it stays
+    // in the day even when there is no rider row and no order left to rebuild
+    // a due from. Dropping it made a signed handover disappear from the very
+    // report the depot closes the day with.
+    for (final entry in handoverFor.entries) {
+      if (seen.contains(entry.key)) continue;
+      final handover = entry.value;
+      final depotId = handover.distributorId.isNotEmpty
+          ? handover.distributorId
+          : (distributorId ?? '');
+      rows.add(
+        RiderCashLine(
+          riderId: entry.key,
+          riderName: '',
+          distributorId: depotId,
+          distributorName: depotNames[depotId] ?? '',
+          handover: handover,
         ),
       );
     }

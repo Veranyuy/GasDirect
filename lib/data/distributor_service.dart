@@ -113,6 +113,14 @@ abstract class DistributorGateway {
     required String reason,
   });
 
+  /// Earlier business days whose delivered cash has no confirmed handover, so
+  /// a backlog from a day nobody opened is visible without paging through the
+  /// calendar. Cash with no rider is not part of it: nobody can confirm it.
+  Future<List<OpenCashDay>> openCashDays(
+    String distributorId, {
+    int days = 14,
+  });
+
   // --- Catalogue and zone management --------------------------------------
 
   Future<GasProduct> saveProduct({
@@ -493,18 +501,50 @@ class SupabaseDistributorGateway implements DistributorGateway {
     }
   }
 
+  @override
+  Future<List<OpenCashDay>> openCashDays(
+    String distributorId, {
+    int days = 14,
+  }) async {
+    try {
+      final result = await _client.rpc(
+        'open_cash_days',
+        params: {
+          'p_distributor_id': distributorId,
+          'p_days': days,
+        },
+      );
+      if (result is! List) return const [];
+      return [
+        for (final row in result)
+          if (row is Map) OpenCashDay.fromJson(Map<String, dynamic>.from(row)),
+      ];
+    } catch (error) {
+      // The backlog is an aid beside the day's report, which must still load on
+      // a database that has not run its migration yet.
+      debugPrint('GazDirect: open cash days failed ($error)');
+      return const [];
+    }
+  }
+
   /// The depot's orders delivered on [day]'s calendar day in Douala. Due is
   /// read by delivery time, so an order placed the day before and delivered
   /// today is part of today's handover rather than yesterday's settled one.
   ///
   /// The window is the Douala day, not the phone's midnight: the two differ by
   /// an hour, which is the hour the depot used to lose.
+  ///
+  /// The delivered-cash filters are part of the query, not a pass over the
+  /// result: a busy day's report should carry the cash orders it reconciles,
+  /// not every order the depot delivered.
   Future<List<Order>> _deliveredOn(String distributorId, DateTime day) async {
     final window = businessDayWindow(day);
     final rows = await _client
         .from('orders')
         .select(dispatchOrderSelect)
         .eq('distributor_id', distributorId)
+        .eq('order_status', OrderStatus.delivered.id)
+        .inFilter('payment_method', kCashPaymentMethodIds)
         .gte('delivered_at', window.start.toIso8601String())
         .lt('delivered_at', window.end.toIso8601String())
         .order('delivered_at', ascending: true);
@@ -1067,6 +1107,13 @@ class UnavailableDistributorGateway implements DistributorGateway {
   Future<void> deleteZone(String id) async => _offline();
 
   @override
+  Future<List<OpenCashDay>> openCashDays(
+    String distributorId, {
+    int days = 14,
+  }) async =>
+      _offline();
+
+  @override
   Future<Rider> saveRider({
     String? id,
     required String distributorId,
@@ -1374,6 +1421,22 @@ class MockDistributorGateway implements DistributorGateway {
       handovers: _handovers,
       distributorId: distributorId,
       depotNames: {distributorId: depot.businessName},
+    );
+  }
+
+  @override
+  Future<List<OpenCashDay>> openCashDays(
+    String distributorId, {
+    int days = 14,
+  }) async {
+    _requireOwn(distributorId);
+    return CashReconciliation.openDays(
+      today: businessDayOf(DateTime.now()),
+      riders: _riders,
+      orders: _orders,
+      handovers: _handovers,
+      distributorId: distributorId,
+      days: days,
     );
   }
 

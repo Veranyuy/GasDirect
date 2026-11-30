@@ -1,0 +1,38 @@
+name: Database tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/**', '.github/workflows/db-tests.yml']
+  pull_request:
+    paths: ['supabase/**', '.github/workflows/db-tests.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The pgTAP suite builds its own throwaway stack, so it never touches the live
+# project. Cancel a superseded run on a PR; keep main's runs intact.
+concurrency:
+  group: db-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pgtap:
+    name: pgTAP cash rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up the Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Docker is preinstalled on ubuntu-latest; the script starts its own local
+      # stack, applies supabase/baseline/ then supabase/migrations/, and runs
+      # `supabase test db` against it.
+      - name: Run database tests
+        run: bash supabase/tests/run-db-tests.sh

@@ -6,6 +6,10 @@ String cashDayLabel(DateTime day) =>
     '${day.day.toString().padLeft(2, '0')}/'
     '${day.month.toString().padLeft(2, '0')}/${day.year}';
 
+/// Formats a correction's change with its sign, e.g. `+500 FCFA` or
+/// `-200 FCFA`, so a trail reads as what each correction did to the receipt.
+String signedFcfa(int amount) => amount > 0 ? '+${fcfa(amount)}' : fcfa(amount);
+
 /// Formats an integer with thousands separators, e.g. `8,700`.
 String thousands(int value) {
   final digits = value.abs().toString();

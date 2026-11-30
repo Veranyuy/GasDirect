@@ -29,6 +29,10 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
   DistributorEarnings _earnings = DistributorEarnings.empty;
   CashReconciliation? _cash;
 
+  /// Earlier days whose cash is still to confirm, so a receipt left over from
+  /// a day nobody opened the report on is not lost behind the calendar.
+  List<OpenCashDay> _openDays = const [];
+
   /// The business day the cash section shows; null is the server's today.
   DateTime? _day;
 
@@ -52,11 +56,13 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
       final riders = await api.riders(widget.depot.id);
       final earnings = await api.earnings();
       final cash = await api.cashDay(widget.depot.id, day: _day);
+      final openDays = await api.openCashDays(widget.depot.id);
       if (!mounted) return;
       setState(() {
         _riders = riders;
         _earnings = earnings;
         _cash = cash;
+        _openDays = openDays;
         _loading = false;
       });
     } catch (_) {
@@ -79,10 +85,33 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
       initialDay: _cash?.day ?? today,
     );
     if (picked == null || !mounted) return;
-    setState(
-      () => _day = isSameCashDay(picked, today) ? null : cashDayOf(picked),
-    );
+    await _reviewDay(picked);
+  }
+
+  /// Points the cash section at [day] and reloads it, so an open day can be
+  /// opened with one tap from the backlog.
+  Future<void> _reviewDay(DateTime day) async {
+    final today = businessDayOf(DateTime.now());
+    setState(() => _day = isSameCashDay(day, today) ? null : cashDayOf(day));
     await _load();
+  }
+
+  /// Lists the earlier days whose cash is still to be confirmed.
+  Future<void> _showOpenDays() async {
+    final strings = _strings;
+    final picked = await showOpenCashDaysDialog(
+      context: context,
+      days: _openDays,
+      title: strings.cashOpenDaysTitle,
+      help: strings.cashOpenDaysHelp,
+      line: (day) => strings.cashOpenDayLine(
+        fcfa(day.cashDueFcfa),
+        day.ridersPending,
+      ),
+      closeLabel: strings.cancel,
+    );
+    if (picked == null || !mounted) return;
+    await _reviewDay(picked);
   }
 
   Future<void> _setApproval(Rider rider, RiderApproval approval) async {
@@ -255,10 +284,21 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
           const SizedBox(height: 18),
           MarketSectionTitle(
             title: strings.cashReconciliation,
-            trailing: CashDayButton(
-              key: const ValueKey('portal-cash-day'),
-              day: _cash?.day ?? businessDayOf(DateTime.now()),
-              onPressed: _pickDay,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_openDays.isNotEmpty)
+                  OpenCashDaysButton(
+                    key: const ValueKey('portal-cash-open-days'),
+                    label: strings.cashOpenDays(_openDays.length),
+                    onPressed: _showOpenDays,
+                  ),
+                CashDayButton(
+                  key: const ValueKey('portal-cash-day'),
+                  day: _cash?.day ?? businessDayOf(DateTime.now()),
+                  onPressed: _pickDay,
+                ),
+              ],
             ),
           ),
           if (_cash == null || _cash!.isEmpty)
@@ -416,7 +456,6 @@ class _CashLineRow extends StatelessWidget {
     final handover = line.handover;
     final adjustments =
         handover?.adjustments ?? const <CashHandoverAdjustment>[];
-    final adjustment = adjustments.isEmpty ? null : adjustments.last;
     final variance = line.varianceFcfa;
     final color = !confirmed
         ? AppColors.inkMuted
@@ -462,19 +501,33 @@ class _CashLineRow extends StatelessWidget {
                       color: const Color(0xFF8A5A00),
                     ),
                   ),
-                if (handover != null && adjustment != null)
+                // Every correction the depot signed, oldest first: its delta
+                // against the filed amount, why, and who signed it. Only the
+                // newest used to show, which hid how a receipt got to where it
+                // is and who to ask about it.
+                if (adjustments.isNotEmpty) ...[
+                  const SizedBox(height: 2),
                   Text(
-                    strings.cashCorrected(
-                      fcfa(handover.amountFcfa),
-                      fcfa(line.handedOverFcfa),
-                      adjustment.reason,
-                      adjustment.by,
-                    ),
+                    strings.cashCorrections,
                     style: AppText.label.copyWith(
                       fontSize: 10,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.inkMuted,
                     ),
                   ),
+                  for (final adjustment in adjustments)
+                    Text(
+                      strings.cashAdjustmentLine(
+                        signedFcfa(adjustment.deltaFcfa),
+                        adjustment.reason,
+                        adjustment.by,
+                      ),
+                      style: AppText.label.copyWith(
+                        fontSize: 10,
+                        color: AppColors.inkMuted,
+                      ),
+                    ),
+                ],
                 if (onAdjust != null)
                   Align(
                     alignment: Alignment.centerLeft,

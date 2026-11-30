@@ -274,6 +274,10 @@ class MockDispatchGateway implements DispatchGateway {
     final updated = order.copyWith(
       status: status,
       rider: order.rider ?? _riders.first,
+      deliveredAt:
+          status == OrderStatus.delivered && order.status != OrderStatus.delivered
+              ? DateTime.now()
+              : null,
       paymentStatus: settlesCash ? PaymentStatus.paid : null,
     );
     final index = _orders.indexWhere((row) => row.id == order.id);

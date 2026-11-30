@@ -745,10 +745,20 @@ class GazStrings {
     'Cash due was $then when you confirmed; it now reads $now.',
     'Les espèces dues étaient $then à la confirmation ; elles sont maintenant $now.',
   );
-  String riderCashAdjusted(String then, String now, String reason) => _s(
-    'The depot corrected this handover from $then to $now · $reason',
-    'Le dépôt a corrigé cette remise de $then à $now · $reason',
-  );
+  String riderCashAdjusted(
+    String then,
+    String now,
+    String reason,
+    String? by,
+  ) {
+    final signer = (by ?? '').trim();
+    return _s(
+      'The depot corrected this handover from $then to $now · $reason'
+          '${signer.isEmpty ? '' : ' · signed by $signer'}',
+      'Le dépôt a corrigé cette remise de $then à $now · $reason'
+          '${signer.isEmpty ? '' : ' · signé par $signer'}',
+    );
+  }
   String get riderCustomerLabel => _s('Customer', 'Client');
   String get riderCollectCash =>
       _s('Cash to collect', 'Espèces à encaisser');

@@ -86,6 +86,10 @@ abstract class AdminGateway {
   /// orders against the handover each rider confirmed.
   Future<CashReconciliation> cashDay({DateTime? day});
 
+  /// Earlier business days, across every depot, whose delivered cash has no
+  /// confirmed handover.
+  Future<List<OpenCashDay>> openCashDays({int days = 14});
+
   /// Signs a correction onto a confirmed handover: the receipt keeps the amount
   /// the rider filed and the difference is recorded with [reason], so a mistyped
   /// figure can be fixed without rewriting the day. The depot that owns the
@@ -329,17 +333,44 @@ class SupabaseAdminGateway implements AdminGateway {
     }
   }
 
+  @override
+  Future<List<OpenCashDay>> openCashDays({int days = 14}) async {
+    try {
+      final result = await _client.rpc(
+        'open_cash_days',
+        params: {'p_distributor_id': null, 'p_days': days},
+      );
+      if (result is! List) return const [];
+      return [
+        for (final row in result)
+          if (row is Map) OpenCashDay.fromJson(Map<String, dynamic>.from(row)),
+      ];
+    } catch (error) {
+      // The backlog is an aid beside the day's report, which must still load on
+      // a database that has not run its migration yet.
+      debugPrint('GazDirect: open cash days failed ($error)');
+      return const [];
+    }
+  }
+
   /// Every depot's orders delivered on [day]'s calendar day in Douala. Cash due
   /// is read by delivery time, so a late-night order closed after midnight is
   /// counted with the day its cash was collected, not the day it was placed.
   ///
   /// The window is the Douala day, not the phone's midnight: the two differ by
   /// an hour, which is the hour the depot used to lose.
+  ///
+  /// The delivered-cash filters are part of the query, not a pass over the
+  /// result: the report used to pull every order delivered platform-wide that
+  /// day and drop the mobile-money ones in Dart, which is the whole day's
+  /// trading for two columns of it.
   Future<List<Order>> _deliveredOn(DateTime day) async {
     final window = businessDayWindow(day);
     final rows = await _client
         .from('orders')
         .select(dispatchOrderSelect)
+        .eq('order_status', OrderStatus.delivered.id)
+        .inFilter('payment_method', kCashPaymentMethodIds)
         .gte('delivered_at', window.start.toIso8601String())
         .lt('delivered_at', window.end.toIso8601String())
         .order('delivered_at', ascending: true);
@@ -796,6 +827,10 @@ class UnavailableAdminGateway implements AdminGateway {
   Future<CashReconciliation> cashDay({DateTime? day}) async => _unavailable();
 
   @override
+  Future<List<OpenCashDay>> openCashDays({int days = 14}) async =>
+      _unavailable();
+
+  @override
   Future<void> adjustCashHandover({
     required String handoverId,
     required int amountFcfa,
@@ -1097,6 +1132,18 @@ class MockAdminGateway implements AdminGateway {
       riders: _riders,
       orders: _orders,
       handovers: _handovers,
+    );
+  }
+
+  @override
+  Future<List<OpenCashDay>> openCashDays({int days = 14}) async {
+    _requireAdmin();
+    return CashReconciliation.openDays(
+      today: businessDayOf(DateTime.now()),
+      riders: _riders,
+      orders: _orders,
+      handovers: _handovers,
+      days: days,
     );
   }
 

@@ -55,11 +55,31 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261130095931 | corrections are stamped with `clock_timestamp()`, so two signed inside one transaction keep their order on the trail instead of sharing the transaction's start time |
 | 20261130100138 | the correction guard refuses a caller who owns no depot and is not an admin: comparing two null depots read as null, which let a rider correct their own receipt |
 | 20261130114734 | the correction trail names its signer: `cash_handover_adjustments.adjusted_by_name` keeps the depot's business name or the admin's email beside the uuid, so the depot and admin rows show who signed each correction |
+| 20261130152000 | open cash days: `open_cash_days()` lists the earlier `Africa/Douala` business days whose delivered cash orders have no confirmed handover, with the amount, order count and riders still to confirm, so the depot and admin day pickers can offer the backlog instead of hiding it behind the calendar; a depot reads only its own, an admin any depot or all |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
 `bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the
 versions the live project recorded for them, listed in the remote history
 below.
+
+## Database tests
+
+The cash rules behind a handover run as pgTAP in
+`supabase/tests/cash_adjustment_test.sql`: the stamp trigger (due, variance,
+order count, no future day), the today-only insert policy, and
+`adjust_cash_handover()` with its ownership guard, no-op and reason checks.
+
+```sh
+supabase/tests/run-db-tests.sh
+```
+
+Those migrations assume `baseline/` has already been applied, so the script
+copies the baseline, the migrations and the pgTAP suites into a throwaway
+project, starts a local stack there and runs `supabase test db`; the working
+tree is never modified. `.github/workflows/db-tests.yml` runs the same script on
+every push to `main` and pull request that touches `supabase/**`. Only `*_test.sql` is
+copied, because the other files in `supabase/tests/` are psql fixtures that roll
+themselves back.
 
 Run the transactional checks after a fresh deploy:
 
@@ -70,7 +90,6 @@ psql "$SUPABASE_DB_URL" -f supabase/tests/order_recovery.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/order_reviews.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/account_deletion.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/rider_day_summary.sql
-psql "$SUPABASE_DB_URL" -f supabase/tests/cash_adjustment.sql
 ```
 
 The two Edge Functions live in `../functions/`:

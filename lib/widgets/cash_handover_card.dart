@@ -198,6 +198,7 @@ class _CashHandoverCardState extends State<CashHandoverCard> {
                       fcfa(handover.amountFcfa),
                       fcfa(day.handedOverFcfa),
                       handover.adjustments.last.reason,
+                      handover.adjustments.last.by,
                     ),
                     style: AppText.label.copyWith(fontSize: 10.5, height: 1.35),
                   ),

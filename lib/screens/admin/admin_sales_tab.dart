@@ -23,6 +23,9 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
   List<Order> _orders = const [];
   CashReconciliation? _cash;
 
+  /// Earlier days, across depots, whose cash is still to confirm.
+  List<OpenCashDay> _openDays = const [];
+
   /// The business day the cash section shows; null is the server's today.
   DateTime? _day;
 
@@ -55,6 +58,7 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
       // the phone's midnight.
       final cash = await gateway.cashDay(day: _day);
       if (_day == null) _today = cash.day;
+      final openDays = await gateway.openCashDays();
       final orders = await gateway.fetchOrders(
         since: businessDayWindow(_today ?? cash.day).start,
       );
@@ -62,6 +66,7 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
       setState(() {
         _orders = orders;
         _cash = cash;
+        _openDays = openDays;
         _loading = false;
       });
     } catch (error) {
@@ -83,10 +88,30 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
       initialDay: _cash?.day ?? today,
     );
     if (picked == null || !mounted) return;
-    setState(
-      () => _day = isSameCashDay(picked, today) ? null : cashDayOf(picked),
-    );
+    await _reviewDay(picked);
+  }
+
+  /// Points the cash section at [day] and reloads it, so an open day can be
+  /// opened with one tap from the backlog.
+  Future<void> _reviewDay(DateTime day) async {
+    final today = businessDayOf(DateTime.now());
+    setState(() => _day = isSameCashDay(day, today) ? null : cashDayOf(day));
     await _load();
+  }
+
+  /// Lists the earlier days whose cash is still to be confirmed.
+  Future<void> _showOpenDays() async {
+    final s = AdminStrings(GazScope.of(context).language);
+    final picked = await showOpenCashDaysDialog(
+      context: context,
+      days: _openDays,
+      title: s.cashOpenDaysTitle,
+      help: s.cashOpenDaysHelp,
+      line: (day) => s.cashOpenDayLine(fcfa(day.cashDueFcfa), day.ridersPending),
+      closeLabel: s.cancel,
+    );
+    if (picked == null || !mounted) return;
+    await _reviewDay(picked);
   }
 
   /// Fixes a mistyped amount without touching the rider's receipt: the
@@ -192,10 +217,21 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
             const SizedBox(height: 20),
             AdminSectionHeader(
               title: s.cashTitle,
-              trailing: CashDayButton(
-                key: const ValueKey('admin-cash-day'),
-                day: _cash?.day ?? businessDayOf(DateTime.now()),
-                onPressed: _pickDay,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_openDays.isNotEmpty)
+                    OpenCashDaysButton(
+                      key: const ValueKey('admin-cash-open-days'),
+                      label: s.cashOpenDays(_openDays.length),
+                      onPressed: _showOpenDays,
+                    ),
+                  CashDayButton(
+                    key: const ValueKey('admin-cash-day'),
+                    day: _cash?.day ?? businessDayOf(DateTime.now()),
+                    onPressed: _pickDay,
+                  ),
+                ],
               ),
             ),
             Text(
@@ -211,40 +247,88 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
                 icon: Icons.payments_outlined,
               )
             else ...[
+              // The three figures that subtract: what the receipts were stamped
+              // against, what was handed over, and the difference. Pending
+              // riders and riderless cash have no receipt to subtract, so they
+              // are kept out of this row instead of inflating its due.
               AdminCard(
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: _CashTotal(
-                        label: s.cashTotalDue,
-                        value: fcfa(_cash!.totalDueFcfa),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _CashTotal(
+                            label: s.cashConfirmedDue,
+                            value: fcfa(_cash!.confirmedDueFcfa),
+                          ),
+                        ),
+                        Expanded(
+                          child: _CashTotal(
+                            label: s.cashTotalHanded,
+                            value: fcfa(_cash!.totalHandedOverFcfa),
+                          ),
+                        ),
+                        Expanded(
+                          child: _CashTotal(
+                            label: s.cashVariance,
+                            value: fcfa(_cash!.totalVarianceFcfa),
+                            color: _varianceColor(_cash!.totalVarianceFcfa),
+                          ),
+                        ),
+                      ],
                     ),
-                    Expanded(
-                      child: _CashTotal(
-                        label: s.cashTotalHanded,
-                        value: fcfa(_cash!.totalHandedOverFcfa),
-                      ),
-                    ),
-                    Expanded(
-                      child: _CashTotal(
-                        label: s.cashVariance,
-                        value: fcfa(_cash!.totalVarianceFcfa),
-                        color: _varianceColor(_cash!.totalVarianceFcfa),
+                    const SizedBox(height: 6),
+                    Text(
+                      s.cashTotalsEquation,
+                      key: const ValueKey('admin-cash-equation'),
+                      style: AppText.label.copyWith(
+                        fontSize: 10,
+                        color: AppColors.inkMuted,
                       ),
                     ),
                   ],
                 ),
               ),
-              if (_cash!.hasUnassigned)
+              if (_cash!.pendingDueFcfa > 0 || _cash!.hasUnassigned)
                 Padding(
-                  key: const ValueKey('admin-cash-unassigned'),
-                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                  child: Text(
-                    '${s.cashNoRider} · ${fcfa(_cash!.unassignedDueFcfa)}',
-                    style: AppText.label.copyWith(
-                      color: const Color(0xFF8A5A00),
-                      fontWeight: FontWeight.w700,
+                  key: const ValueKey('admin-cash-open-totals'),
+                  padding: const EdgeInsets.only(top: 10),
+                  child: AdminCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _CashTotal(
+                                label: s.cashPendingDue,
+                                value: fcfa(_cash!.pendingDueFcfa),
+                              ),
+                            ),
+                            Expanded(
+                              child: _CashTotal(
+                                label: s.cashNoRider,
+                                value: fcfa(_cash!.unassignedDueFcfa),
+                              ),
+                            ),
+                            Expanded(
+                              child: _CashTotal(
+                                label: s.cashTotalDue,
+                                value: fcfa(_cash!.totalDueFcfa),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          s.cashNotHandedOver,
+                          style: AppText.label.copyWith(
+                            fontSize: 10,
+                            color: const Color(0xFF8A5A00),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -377,7 +461,6 @@ class _AdminCashLine extends StatelessWidget {
     final handover = line.handover;
     final adjustments =
         handover?.adjustments ?? const <CashHandoverAdjustment>[];
-    final adjustment = adjustments.isEmpty ? null : adjustments.last;
     final color = !line.isConfirmed
         ? AppColors.inkMuted
         : _varianceColor(line.varianceFcfa);
@@ -413,19 +496,33 @@ class _AdminCashLine extends StatelessWidget {
                       color: const Color(0xFF8A5A00),
                     ),
                   ),
-                if (handover != null && adjustment != null)
+                // Every correction the depot signed, oldest first: its delta
+                // against the filed amount, why, and who signed it. Only the
+                // newest used to show, which hid how a receipt got to where it
+                // is and who to ask about it.
+                if (adjustments.isNotEmpty) ...[
+                  const SizedBox(height: 2),
                   Text(
-                    strings.cashCorrected(
-                      fcfa(handover.amountFcfa),
-                      fcfa(line.handedOverFcfa),
-                      adjustment.reason,
-                      adjustment.by,
-                    ),
+                    strings.cashCorrections,
                     style: AppText.label.copyWith(
                       fontSize: 10,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.inkMuted,
                     ),
                   ),
+                  for (final adjustment in adjustments)
+                    Text(
+                      strings.cashAdjustmentLine(
+                        signedFcfa(adjustment.deltaFcfa),
+                        adjustment.reason,
+                        adjustment.by,
+                      ),
+                      style: AppText.label.copyWith(
+                        fontSize: 10,
+                        color: AppColors.inkMuted,
+                      ),
+                    ),
+                ],
                 if (onAdjust != null)
                   Align(
                     alignment: Alignment.centerLeft,

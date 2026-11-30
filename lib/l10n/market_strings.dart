@@ -346,13 +346,12 @@ class MarketStrings {
         'Saisissez un montant différent et un motif d’au moins 4 caractères.',
       );
   String get cashAdjusted => _s('Handover corrected', 'Remise corrigée');
-  String cashCorrected(String was, String now, String reason, String? by) {
+  String get cashCorrections => _s('Corrections', 'Corrections');
+  String cashAdjustmentLine(String delta, String reason, String? by) {
     final signer = (by ?? '').trim();
     return _s(
-      'Adjusted from $was to $now · $reason'
-          '${signer.isEmpty ? '' : ' · signed by $signer'}',
-      'Ajusté de $was à $now · $reason'
-          '${signer.isEmpty ? '' : ' · signé par $signer'}',
+      '$delta · $reason${signer.isEmpty ? '' : ' · signed by $signer'}',
+      '$delta · $reason${signer.isEmpty ? '' : ' · signé par $signer'}',
     );
   }
   String get cashAdjustFailed => _s(
@@ -363,6 +362,16 @@ class MarketStrings {
         'No cash activity on $day.',
         'Aucune activité en espèces le $day.',
       );
+  String cashOpenDays(int count) =>
+      _s('Open days · $count', 'Jours ouverts · $count');
+  String get cashOpenDaysTitle =>
+      _s('Earlier days still open', 'Jours antérieurs non soldés');
+  String get cashOpenDaysHelp => _s(
+        'Cash delivered on these days has not been confirmed by its rider yet.',
+        'L’espèces livrée ces jours-là n’a pas encore été confirmée par son livreur.',
+      );
+  String cashOpenDayLine(String amount, int riders) =>
+      _s('$amount · $riders riders', '$amount · $riders livreurs');
   String get closeDepot => _s('Close depot', 'Fermer le dépôt');
   String get openDepot => _s('Open depot', 'Ouvrir le dépôt');
   String get depotIsOpen => _s('Accepting orders', 'Accepte les commandes');
