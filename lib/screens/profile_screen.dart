@@ -14,6 +14,7 @@ import '../widgets/profile_photo_sheet.dart';
 import '../widgets/rider_status_card.dart';
 import 'admin_sign_in_screen.dart';
 import 'auth_screen.dart';
+import 'support_screen.dart';
 import 'usage_survey_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -279,6 +280,74 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     _kgLabel(state.usageSurvey!.sizeKg),
                                     state.usageSurvey!.householdSize,
                                   ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.label.copyWith(fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.inkFaint,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          // One place for WhatsApp, the support line and order-problem FAQs.
+          Material(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              key: const ValueKey('profile-support'),
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const SupportScreen(),
+                ),
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: const BoxDecoration(
+                        color: AppColors.flameSoft,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.support_agent_rounded,
+                        size: 19,
+                        color: AppColors.flame,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t.supportLink,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          Text(
+                            t.supportHoursValue,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppText.label.copyWith(fontSize: 11),

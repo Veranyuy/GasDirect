@@ -72,6 +72,7 @@ class AdminStrings {
   String get tabTeam => _s('Team', 'Équipe');
   String get tabDistributors => _s('Distributors', 'Distributeurs');
   String get tabAnalytics => _s('Analytics', 'Analyses');
+  String get tabSupport => _s('Support', 'Support');
 
   String get ordersTitle => _s('Orders control', 'Contrôle des commandes');
   String get stockTitle => _s('Cylinders & shop', 'Bouteilles & boutique');
@@ -337,6 +338,41 @@ class AdminStrings {
         'Still to confirm and riderless cash have no receipt, so they are not in the variance.',
         'L’encore à confirmer et les espèces sans livreur n’ont pas de remise : ils ne sont pas dans l’écart.',
       );
+
+  // Support queue -----------------------------------------------------------
+  String get supportTitle => _s('Support queue', 'File de support');
+  String get supportIntro => _s(
+        'Order issues reported by customers, newest first.',
+        'Problèmes de commande signalés par les clients, les plus récents d’abord.',
+      );
+  String get supportEmpty => _s('No tickets here.', 'Aucun ticket ici.');
+  String get supportQueueFailed => _s(
+        'Could not load tickets — check your connection',
+        'Chargement des tickets impossible — vérifiez votre connexion',
+      );
+  String get supportFilterAll => _s('All', 'Tous');
+  String get supportFilterOpen => _s('Open', 'Ouverts');
+  String get supportFilterResolved => _s('Resolved', 'Résolus');
+  String get supportOrder => _s('Order', 'Commande');
+  String get supportDepot => _s('Depot', 'Dépôt');
+  String get supportCustomer => _s('Customer', 'Client');
+  String get supportStartReview => _s('Start review', 'Prendre en charge');
+  String get supportResolve => _s('Resolve', 'Résoudre');
+  String get supportReopen => _s('Reopen', 'Rouvrir');
+  String get supportResolveTitle =>
+      _s('Resolve this ticket', 'Résoudre ce ticket');
+  String get supportResolveBody => _s(
+        'Add what was done — the customer sees this reply in Support.',
+        'Ajoutez ce qui a été fait — le client voit cette réponse dans Support.',
+      );
+  String get supportNoteHint => _s(
+        'e.g. Refunded 8 500 FCFA, cylinder collected',
+        'ex. 8 500 FCFA remboursés, bouteille récupérée',
+      );
+  String get supportUpdated => _s('Ticket updated', 'Ticket mis à jour');
+  String get supportUpdateFailed =>
+      _s('Could not update the ticket', 'Mise à jour du ticket impossible');
+  String get supportNoDepot => _s('No depot', 'Sans dépôt');
 
   // Team --------------------------------------------------------------------
   String get teamSuperOnly =>

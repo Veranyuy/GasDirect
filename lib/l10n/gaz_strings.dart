@@ -4,6 +4,7 @@ import '../models/order_alert.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
 import '../models/shop_item.dart';
+import '../models/support_ticket.dart';
 
 enum AppLanguage {
   en('en'),
@@ -927,6 +928,161 @@ class GazStrings {
       );
   String get estimateDisclaimerReview =>
       _s('How we estimate', 'Comment nous estimons');
+
+  // Support & help ---------------------------------------------------------
+  String get supportTitle => _s('Support & help', 'Aide et support');
+  String get supportIntro => _s(
+        'We are here for late deliveries, wrong or damaged cylinders, rider problems and refunds.',
+        'Nous sommes là pour les livraisons en retard, les bouteilles erronées ou endommagées, les problèmes de livreur et les remboursements.',
+      );
+  String get supportWhatsapp =>
+      _s('Chat on WhatsApp', 'Discuter sur WhatsApp');
+  String get supportWhatsappHint => _s('Fastest reply', 'Réponse la plus rapide');
+  String get supportCall => _s('Call support', 'Appeler le support');
+  String get supportCallHint => _s('Speak to the team', 'Parler à l’équipe');
+  String get supportHoursTitle =>
+      _s('Opening hours', 'Horaires d’ouverture');
+  String get supportHoursValue => _s(
+        'Monday – Saturday · 8:00 – 19:00',
+        'Lundi – samedi · 8h – 19h',
+      );
+  String get supportHoursNote => _s(
+        'Sunday and public holidays: WhatsApp only, replies within 2 hours.',
+        'Dimanche et jours fériés : WhatsApp uniquement, réponse sous 2 heures.',
+      );
+  String get supportFaqTitle => _s('Common problems', 'Problèmes fréquents');
+  String get supportFaqDelayedTitle =>
+      _s('My delivery is late', 'Ma livraison est en retard');
+  String get supportFaqDelayedBody => _s(
+        'Check the live status in Orders. If the rider is more than 30 minutes past the ETA, message us on WhatsApp with your order code — we call the depot and update you.',
+        'Vérifiez le statut en direct dans Commandes. Si le livreur a plus de 30 minutes de retard sur l’heure prévue, écrivez-nous sur WhatsApp avec votre code de commande : nous appelons le dépôt et vous tenons informé.',
+      );
+  String get supportFaqWrongTitle =>
+      _s('Wrong cylinder or item', 'Bouteille ou article erroné');
+  String get supportFaqWrongBody => _s(
+        'Do not open or use a wrong cylinder. Send us the order code and a photo on WhatsApp; the depot arranges a free swap and collection.',
+        'N’ouvrez pas et n’utilisez pas une bouteille erronée. Envoyez-nous le code de commande et une photo sur WhatsApp ; le dépôt organise un échange et une reprise gratuits.',
+      );
+  String get supportFaqDamagedTitle =>
+      _s('Damaged seal or leak', 'Sceau endommagé ou fuite');
+  String get supportFaqDamagedBody => _s(
+        'If you smell gas, close the valve, ventilate the room and keep flames away. Then call us immediately and report it in the app so the cylinder is traced.',
+        'Si vous sentez le gaz, fermez le robinet, aérez la pièce et éloignez toute flamme. Appelez-nous ensuite immédiatement et signalez-le dans l’application pour tracer la bouteille.',
+      );
+  String get supportFaqCancelledTitle =>
+      _s('Cancelled order or refund', 'Commande annulée ou remboursement');
+  String get supportFaqCancelledBody => _s(
+        'A cancelled cash order is never charged. If money left your wallet for a cancelled delivery, report it with the order code and we refund the same number within 3 working days.',
+        'Une commande en espèces annulée n’est jamais débitée. Si de l’argent a quitté votre portefeuille pour une livraison annulée, signalez-le avec le code de commande : nous remboursons le même numéro sous 3 jours ouvrés.',
+      );
+  String get supportFaqRefundTitle =>
+      _s('How refunds work', 'Comment fonctionnent les remboursements');
+  String get supportFaqRefundBody => _s(
+        'Approved refunds return to the wallet or cash number used for the order. Mobile money refunds usually land within 3 working days; cash refunds are handed over by the depot.',
+        'Les remboursements approuvés sont renvoyés vers le portefeuille ou le numéro utilisé pour la commande. Les remboursements Mobile Money arrivent généralement sous 3 jours ouvrés ; les remboursements en espèces sont remis par le dépôt.',
+      );
+  String get supportReportsTitle => _s('My reports', 'Mes signalements');
+  String get supportReportsEmpty => _s(
+        'No reports yet. Open an order and tap “Report a problem” to send one.',
+        'Aucun signalement. Ouvrez une commande et touchez « Signaler un problème » pour en envoyer un.',
+      );
+  String get supportReportsUnavailable => _s(
+        'Could not load your reports — try again.',
+        'Impossible de charger vos signalements — réessayez.',
+      );
+  String get supportReportSent => _s(
+        'Report sent — support will follow up',
+        'Signalement envoyé — le support vous répondra',
+      );
+  String get supportReportFailed => _s(
+        'Could not send the report. Try again.',
+        'Envoi du signalement impossible. Réessayez.',
+      );
+  String get supportWhatsappUnavailable => _s(
+        'WhatsApp could not open on this device. Call us instead.',
+        'WhatsApp n’a pas pu s’ouvrir sur cet appareil. Appelez-nous plutôt.',
+      );
+  String supportCallNoDialler(String number) => _s(
+        'No dialler on this device. Call us on $number.',
+        'Aucun composeur sur cet appareil. Appelez-nous au $number.',
+      );
+  String get supportCallUnavailable => _s(
+        'The call could not start. Try again.',
+        'L’appel n’a pas pu démarrer. Réessayez.',
+      );
+  String get supportLink =>
+      _s('Contact support', 'Contacter le support');
+  String get supportNeedHelp => _s('Need help?', 'Besoin d’aide ?');
+  String get supportWhatsappMessage => _s(
+        'Hello GazDirect, I need help with my order.',
+        'Bonjour GazDirect, j’ai besoin d’aide pour ma commande.',
+      );
+
+  // Report a problem -------------------------------------------------------
+  String get reportProblem =>
+      _s('Report a problem', 'Signaler un problème');
+  String get reportProblemTitle =>
+      _s('Report an order issue', 'Signaler un problème de commande');
+  String get reportProblemIntro => _s(
+        'Tell us what went wrong. We attach the order, depot and your contact number automatically.',
+        'Dites-nous ce qui s’est passé. La commande, le dépôt et votre numéro sont joints automatiquement.',
+      );
+  String get reportCategoryTitle =>
+      _s('What happened?', 'Que s’est-il passé ?');
+  String supportCategoryLabel(SupportCategory category) => switch (category) {
+        SupportCategory.delayed =>
+          _s('Late delivery', 'Livraison en retard'),
+        SupportCategory.wrongItem =>
+          _s('Wrong cylinder or item', 'Bouteille ou article erroné'),
+        SupportCategory.damagedSeal =>
+          _s('Damaged seal or leak', 'Sceau endommagé ou fuite'),
+        SupportCategory.riderIssue =>
+          _s('Rider issue', 'Problème de livreur'),
+        SupportCategory.refund =>
+          _s('Refund or dispute', 'Remboursement ou litige'),
+        SupportCategory.other => _s('Something else', 'Autre chose'),
+      };
+  String get reportNotesTitle =>
+      _s('Describe the problem', 'Décrivez le problème');
+  String get reportNotesHint => _s(
+        'What happened, and what would fix it?',
+        'Que s’est-il passé et que faudrait-il pour le régler ?',
+      );
+  String get reportNotesRequired => _s(
+        'Add a few words so the team can help.',
+        'Ajoutez quelques mots pour aider l’équipe.',
+      );
+  String get reportCategoryRequired =>
+      _s('Choose what happened.', 'Choisissez ce qui s’est passé.');
+  String get reportContactTitle => _s('Contact number', 'Numéro de contact');
+  String get reportContactHelper => _s(
+        'We call this number about this report',
+        'Nous appelons ce numéro au sujet de ce signalement',
+      );
+  String get reportContactInvalid => _s(
+        'Enter a valid 9-digit Cameroon number.',
+        'Saisissez un numéro camerounais à 9 chiffres.',
+      );
+  String reportAttachments(String orderCode, String depot) {
+    final place = depot.trim().isEmpty
+        ? _s('depot on file', 'dépôt enregistré')
+        : depot.trim();
+    return _s(
+      'Attached: $orderCode · $place',
+      'Joint : $orderCode · $place',
+    );
+  }
+  String get reportSubmit => _s('Send report', 'Envoyer le signalement');
+  String get reportSentWhatsapp =>
+      _s('Prefer WhatsApp?', 'Vous préférez WhatsApp ?');
+  String supportTicketStatusLabel(SupportTicketStatus status) =>
+      switch (status) {
+        SupportTicketStatus.open => _s('Open', 'Ouvert'),
+        SupportTicketStatus.inReview => _s('In review', 'En cours'),
+        SupportTicketStatus.resolved => _s('Resolved', 'Résolu'),
+      };
+  String get supportTicketAdminNote =>
+      _s('Support reply', 'Réponse du support');
 
   // Navigation / profile --------------------------------------------------
   String get navHome => _s('Home', 'Accueil');

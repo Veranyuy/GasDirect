@@ -58,6 +58,7 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261130100138 | the correction guard refuses a caller who owns no depot and is not an admin: comparing two null depots read as null, which let a rider correct their own receipt |
 | 20261130114734 | the correction trail names its signer: `cash_handover_adjustments.adjusted_by_name` keeps the depot's business name or the admin's email beside the uuid, so the depot and admin rows show who signed each correction |
 | 20261130152000 | open cash days: `open_cash_days()` lists the earlier `Africa/Douala` business days whose delivered cash orders have no confirmed handover, with the amount, order count and riders still to confirm, so the depot and admin day pickers can offer the backlog instead of hiding it behind the calendar; a depot reads only its own, an admin any depot or all |
+| 20261130215128 | support tickets: `support_tickets` holds one customer report per order with a category, notes and the depot/contact snapshot; a `SECURITY DEFINER` guard proves the caller owns the order before insert (same `x-guest-id` capability as orders), and RLS lets a customer read only their own tickets while an active admin reads the queue, resolves it and writes the reply |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
 `bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the
@@ -137,6 +138,7 @@ audit only — do not replay them on top of the baseline:
 | 20261128032000 | cash_collected_on_delivery |
 | 20261130000146 | delete_my_account_cleanup (SQL is in `20261129234626_delete_my_account.sql`) |
 | 20261130035317 | cash_rider_day_revoke_anon (SQL is in `20261130035234_daily_cash_reconciliation.sql`) |
+| 20261130215128 | support_tickets |
 
 The first four (`products_realtime`, `wishlist`, `order_ratings`) belong to the
 earlier storefront this project inherited. They are not part of the GazDirect

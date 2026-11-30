@@ -9,6 +9,7 @@ import '../widgets/cancel_order_action.dart';
 import '../widgets/payment_badge.dart';
 import '../widgets/rate_order_sheet.dart';
 import '../widgets/recover_order_sheet.dart';
+import '../widgets/report_order_issue_sheet.dart';
 import '../widgets/refill_reminder_banner.dart';
 import '../widgets/reorder_order_action.dart';
 import 'tracking_screen.dart';
@@ -311,6 +312,26 @@ class _OrderTile extends StatelessWidget {
                 ),
               ),
             ),
+          // Any order — live or finished — can be reported, with the order id,
+          // depot and contact number attached by the sheet.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: ValueKey('orders-report-${order.id}'),
+              onPressed: () => showReportOrderIssueSheet(context, order),
+              icon: const Icon(Icons.report_problem_outlined, size: 17),
+              label: Text(t.reportProblem),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.inkMuted,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 36),
+                textStyle: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
           // The delivery is done and has its one review left to give.
           if (order.canReview)
             Align(

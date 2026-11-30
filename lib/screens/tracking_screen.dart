@@ -15,6 +15,8 @@ import '../widgets/gaz_top_bar.dart';
 import '../widgets/cancel_order_action.dart';
 import '../widgets/map_backdrop.dart';
 import '../widgets/payment_badge.dart';
+import '../widgets/report_order_issue_sheet.dart';
+import 'support_screen.dart';
 
 /// Live delivery tracking. The order is re-read from [AppState] on every
 /// rebuild, so realtime status and rider fixes animate without a reload.
@@ -67,7 +69,26 @@ class TrackingScreen extends StatelessWidget {
           children: [
             GazTopBar(
               title: t.deliveryInProgress,
-              trailing: _LiveChip(label: t.live),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _LiveChip(label: t.live),
+                  IconButton(
+                    key: const ValueKey('tracking-support-top'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SupportScreen(),
+                      ),
+                    ),
+                    tooltip: t.supportLink,
+                    icon: const Icon(
+                      Icons.support_agent_rounded,
+                      size: 21,
+                    ),
+                    color: AppColors.inkMuted,
+                  ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
@@ -181,6 +202,12 @@ class TrackingScreen extends StatelessWidget {
               address: live.landmark,
               onCall: rider == null ? null : () => _callRider(context, rider),
               onShare: () => _notify(context, t.statusShared),
+              onSupport: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const SupportScreen(),
+                ),
+              ),
+              onReport: () => showReportOrderIssueSheet(context, live),
             ),
           ],
         ),
@@ -769,6 +796,8 @@ class _RiderSheet extends StatelessWidget {
     required this.address,
     required this.onCall,
     required this.onShare,
+    required this.onSupport,
+    required this.onReport,
   });
 
   final GazStrings strings;
@@ -777,6 +806,8 @@ class _RiderSheet extends StatelessWidget {
   final String address;
   final VoidCallback? onCall;
   final VoidCallback onShare;
+  final VoidCallback onSupport;
+  final VoidCallback onReport;
 
   @override
   Widget build(BuildContext context) {
@@ -868,6 +899,35 @@ class _RiderSheet extends StatelessWidget {
                         ],
                       ),
                     ),
+                  IconButton(
+                    key: const ValueKey('tracking-report'),
+                    onPressed: onReport,
+                    tooltip: strings.reportProblem,
+                    icon: const Icon(
+                      Icons.report_problem_outlined,
+                      size: 18,
+                    ),
+                    color: AppColors.inkMuted,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('tracking-support'),
+                    onPressed: onSupport,
+                    tooltip: strings.supportLink,
+                    icon: const Icon(Icons.support_agent_rounded, size: 18),
+                    color: AppColors.flame,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),

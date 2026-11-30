@@ -8,6 +8,7 @@ import '../utils/format.dart';
 import '../utils/payment_phone.dart';
 import '../widgets/gaz_top_bar.dart';
 import '../widgets/slide_to_order.dart';
+import 'support_screen.dart';
 import 'payment_screen.dart';
 import 'tracking_screen.dart';
 
@@ -127,7 +128,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           bottom: false,
           child: Column(
             children: [
-              GazTopBar(title: t.orderReview),
+              GazTopBar(
+                title: t.orderReview,
+                trailing: IconButton(
+                  key: const ValueKey('checkout-support'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SupportScreen(),
+                    ),
+                  ),
+                  tooltip: t.supportLink,
+                  icon: const Icon(
+                    Icons.support_agent_rounded,
+                    size: 21,
+                  ),
+                  color: AppColors.inkMuted,
+                ),
+              ),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -146,7 +163,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         bottom: false,
         child: Column(
           children: [
-            GazTopBar(title: t.orderReview),
+            GazTopBar(
+              title: t.orderReview,
+              trailing: IconButton(
+                key: const ValueKey('checkout-support'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SupportScreen(),
+                  ),
+                ),
+                tooltip: t.supportLink,
+                icon: const Icon(Icons.support_agent_rounded, size: 21),
+                color: AppColors.inkMuted,
+              ),
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),

@@ -9,6 +9,7 @@ import 'admin/admin_distributors_tab.dart';
 import 'admin/admin_orders_tab.dart';
 import 'admin/admin_riders_tab.dart';
 import 'admin/admin_sales_tab.dart';
+import 'admin/admin_support_tab.dart';
 import 'admin/admin_team_tab.dart';
 import 'admin/admin_zones_tab.dart';
 import 'admin_sign_in_screen.dart';
@@ -62,6 +63,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       AdminZonesTab(),
       AdminSalesTab(),
       AdminTeamTab(),
+      AdminSupportTab(),
     ];
 
     final destinations = <({IconData icon, IconData selected, String label})>[
@@ -104,6 +106,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         icon: Icons.group_outlined,
         selected: Icons.group_rounded,
         label: s.tabTeam
+      ),
+      (
+        icon: Icons.support_agent_outlined,
+        selected: Icons.support_agent_rounded,
+        label: s.tabSupport
       ),
     ];
 

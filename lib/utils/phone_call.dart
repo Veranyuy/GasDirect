@@ -15,6 +15,10 @@ enum PhoneCallResult {
   unavailable,
 }
 
+/// How a screen starts a call. Injectable so widget tests can record the
+/// number without a platform plugin.
+typedef PhoneLauncher = Future<PhoneCallResult> Function(String phone);
+
 /// Opens the phone dialler for [phone].
 ///
 /// Never returns `diallerOpened` on the web, where success cannot be observed,

@@ -19,6 +19,7 @@ import '../data/payment_prefs.dart';
 import '../data/payment_service.dart';
 import '../data/refill_reminder_store.dart';
 import '../data/rider_service.dart';
+import '../data/support_service.dart';
 import '../data/usage_survey_store.dart';
 import '../l10n/gaz_strings.dart';
 import '../models/admin_user.dart';
@@ -35,6 +36,7 @@ import '../models/payment_status.dart';
 import '../models/refill_reminder.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
+import '../models/support_ticket.dart';
 import '../models/usage_survey.dart';
 import '../utils/depot_ranking.dart';
 import '../utils/payment_phone.dart';
@@ -57,6 +59,7 @@ class AppState extends ChangeNotifier {
     AuthGateway? auth,
     RiderGateway? riders,
     DistributorGateway? market,
+    SupportGateway? support,
     bool? mobileMoneyEnabled,
     bool? demoMode,
     DateTime Function()? clock,
@@ -100,7 +103,12 @@ class AppState extends ChangeNotifier {
            market ??
            ((demoMode ?? kDebugMode)
                ? MockDistributorGateway()
-               : const UnavailableDistributorGateway()) {
+               : const UnavailableDistributorGateway()),
+       _support =
+           support ??
+           ((demoMode ?? kDebugMode)
+               ? MockSupportGateway()
+               : const UnavailableSupportGateway()) {
     if (_demoMode) _seedDemoData();
     _paymentSub = _payments.settlements.listen(_applyPaymentResult);
   }
@@ -113,6 +121,7 @@ class AppState extends ChangeNotifier {
   final AuthGateway _authGateway;
   final RiderGateway _riderGateway;
   final DistributorGateway _market;
+  final SupportGateway _support;
 
   /// Ceiling for reads and unlocks; a dead mobile link must resolve into an
   /// error state instead of hanging a spinner.
@@ -482,6 +491,22 @@ class AppState extends ChangeNotifier {
 
   /// The gateway the distributor portal and the platform console call.
   DistributorGateway get distributorApi => _market;
+
+  /// Customer support and the admin queue both read and write tickets here.
+  SupportGateway get support => _support;
+
+  /// The depot's trading name for an order, when this session has the depot
+  /// list loaded; empty otherwise, and the database still snapshots the name.
+  String depotNameFor(String distributorId) {
+    if (distributorId.isEmpty) return '';
+    for (final depot in _allDistributors) {
+      if (depot.id == distributorId) return depot.businessName;
+    }
+    if (_myDistributor?.id == distributorId) {
+      return _myDistributor!.businessName;
+    }
+    return '';
+  }
 
   /// The city the customer is browsing — any Cameroonian town, shortlisted or
   /// typed by hand.
@@ -1633,6 +1658,16 @@ class AppState extends ChangeNotifier {
     if (!_demoMode) await _saveCache();
     notifyListeners();
   }
+
+  /// Sends one order issue. Ownership and the depot snapshot are checked by
+  /// the database; the sheet only collects the category and the customer's
+  /// words.
+  Future<void> submitSupportTicket(SupportTicketDraft draft) =>
+      _bounded(_support.submit(draft));
+
+  /// The customer's own reports, for the Support screen.
+  Future<List<SupportTicket>> loadMySupportTickets() =>
+      _bounded(_support.myTickets());
 
   void _adoptActiveOrder() {
     Order? next;
