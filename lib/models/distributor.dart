@@ -37,6 +37,16 @@ bool isKnownCity(String city) {
   return kCameroonCities.any((known) => known.toLowerCase() == wanted);
 }
 
+/// Public Storage bucket depot photos upload to.
+///
+/// Separate from `shop-images` because the application form collects a
+/// shop-front picture before the depot is approved, and that bucket accepts
+/// approved owners only.
+const String kDepotImagesBucket = 'depot-images';
+
+/// Upload ceiling for one depot photo, matching the bucket's own limit.
+const int kDepotPhotoMaxBytes = 5 * 1024 * 1024;
+
 /// Where a distributor stands with the platform owner.
 enum DistributorApproval {
   pending('pending'),
@@ -127,6 +137,7 @@ class Distributor {
     double? rating,
     int? ratingCount,
     double? commissionRate,
+    bool clearLogo = false,
   }) =>
       Distributor(
         id: id,
@@ -136,7 +147,7 @@ class Distributor {
         ownerUserId: ownerUserId,
         neighborhood: neighborhood ?? this.neighborhood,
         depotAddress: depotAddress ?? this.depotAddress,
-        logoUrl: logoUrl ?? this.logoUrl,
+        logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
         registrationNumber: registrationNumber ?? this.registrationNumber,
         brandsCarried: brandsCarried ?? this.brandsCarried,
         approvalStatus: approvalStatus ?? this.approvalStatus,

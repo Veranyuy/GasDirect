@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../data/distributor_service.dart';
@@ -7,15 +9,23 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
 import '../widgets/city_picker_field.dart';
+import '../widgets/depot_photo_field.dart';
 import '../widgets/gaz_top_bar.dart';
 
 /// "Register as a Gas Distributor": the depot details the platform owner
 /// reviews. The application always lands pending and the account can only have
 /// one, both enforced by the database.
 class DistributorApplicationScreen extends StatefulWidget {
-  const DistributorApplicationScreen({super.key, required this.initialCity});
+  const DistributorApplicationScreen({
+    super.key,
+    required this.initialCity,
+    this.pickPhoto,
+  });
 
   final String initialCity;
+
+  /// Injected by tests so picking never opens the system gallery.
+  final DepotPhotoPicker? pickPhoto;
 
   @override
   State<DistributorApplicationScreen> createState() =>
@@ -35,6 +45,9 @@ class _DistributorApplicationScreenState
   bool _saving = false;
   bool _prefilled = false;
   String? _error;
+
+  /// The shop-front photo picked on the form; it uploads with the application.
+  Uint8List? _photo;
 
   @override
   void didChangeDependencies() {
@@ -90,6 +103,7 @@ class _DistributorApplicationScreenState
           registrationNumber: _registration.text,
           brandsCarried: _brandList,
         ),
+        photoBytes: _photo,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -169,6 +183,23 @@ class _DistributorApplicationScreenState
                           style: AppText.label.copyWith(height: 1.45),
                         ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: DepotPhotoField(
+                      strings: strings,
+                      bytes: _photo,
+                      enabled: !_saving,
+                      pickPhoto: widget.pickPhoto,
+                      onPick: (bytes) => setState(() => _photo = bytes),
+                      onRemove: () => setState(() => _photo = null),
                     ),
                   ),
                   const SizedBox(height: 16),

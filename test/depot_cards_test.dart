@@ -1,0 +1,303 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gazdirect/data/distributor_service.dart';
+import 'package:gazdirect/data/gas_repository.dart';
+import 'package:gazdirect/l10n/gaz_strings.dart';
+import 'package:gazdirect/l10n/market_strings.dart';
+import 'package:gazdirect/models/delivery_zone.dart';
+import 'package:gazdirect/models/depot_listing.dart';
+import 'package:gazdirect/models/distributor.dart';
+import 'package:gazdirect/models/gas_product.dart';
+import 'package:gazdirect/models/order.dart';
+import 'package:gazdirect/models/shop_item.dart';
+import 'package:gazdirect/screens/distributor_application_screen.dart';
+import 'package:gazdirect/screens/home_screen.dart';
+import 'package:gazdirect/state/app_state.dart';
+import 'package:gazdirect/theme/app_theme.dart';
+import 'package:gazdirect/utils/depot_ranking.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// No national catalogue standing in for a depot's own prices.
+class _EmptyCatalogueRepository extends GasRepository {
+  const _EmptyCatalogueRepository();
+
+  @override
+  Future<List<GasProduct>> fetchProducts() async => const [];
+
+  @override
+  Future<List<DeliveryZone>> fetchZones() async => const [];
+
+  @override
+  Future<List<Order>> fetchOrders() async => const [];
+
+  @override
+  Future<List<ShopItem>> fetchShopItems() async => const [];
+
+  @override
+  Future<Order> createOrder(Order draft) async => draft;
+
+  @override
+  Future<Order?> recoverOrder({
+    required String code,
+    required String phone,
+  }) async =>
+      null;
+
+  @override
+  Future<void> confirmDelivery(String orderId) async {}
+}
+
+Future<void> _pump(WidgetTester tester, AppState state, Widget screen) async {
+  await tester.binding.setSurfaceSize(const Size(390, 900));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    GazScope(
+      state: state,
+      child: MaterialApp(theme: AppTheme.light(), home: screen),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Distributor _depot({
+  required String id,
+  required String name,
+  String city = 'Douala',
+  bool isOpen = true,
+  String? logoUrl,
+}) =>
+    Distributor(
+      id: id,
+      businessName: name,
+      city: city,
+      phone: '+237677451823',
+      approvalStatus: DistributorApproval.approved,
+      isOpen: isOpen,
+      logoUrl: logoUrl,
+    );
+
+DepotListing _listing(Distributor depot, double? latitude, double? longitude) =>
+    DepotListing(
+      depot: depot,
+      points: [
+        if (latitude != null && longitude != null)
+          (latitude: latitude, longitude: longitude),
+      ],
+    );
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('nearest depot ranking', () {
+    test('closest zone comes first, depots without coordinates follow', () {
+      final near = _listing(_depot(id: 'a', name: 'Zeta Gas'), 4.05, 9.70);
+      final far = _listing(_depot(id: 'b', name: 'Bravo Gas'), 4.20, 9.80);
+      final unknown = _listing(_depot(id: 'c', name: 'Alpha Gas'), null, null);
+
+      final ranked = rankDepotsByDistance(
+        [unknown, far, near],
+        latitude: 4.051,
+        longitude: 9.701,
+      );
+
+      expect(
+        [for (final listing in ranked) listing.depot.businessName],
+        ['Zeta Gas', 'Bravo Gas', 'Alpha Gas'],
+      );
+    });
+
+    test('without a fix the alphabetical order is kept', () {
+      final near = _listing(_depot(id: 'a', name: 'Zeta Gas'), 4.05, 9.70);
+      final far = _listing(_depot(id: 'b', name: 'Bravo Gas'), 4.20, 9.80);
+      final unknown = _listing(_depot(id: 'c', name: 'Alpha Gas'), null, null);
+
+      final ranked = rankDepotsByDistance([near, far, unknown]);
+
+      expect(
+        [for (final listing in ranked) listing.depot.businessName],
+        ['Alpha Gas', 'Bravo Gas', 'Zeta Gas'],
+      );
+    });
+  });
+
+  test('a listing folds its prices and positions out of one embedded row', () {
+    final listing = DepotListing.fromJson({
+      'id': 'dep-1',
+      'business_name': 'Akwa Gas Point',
+      'city': 'Douala',
+      'phone': '+237677451823',
+      'approval_status': 'approved',
+      'is_open': true,
+      'gas_products': [
+        {'refill_price_fcfa': 8000, 'is_available': true},
+        {'refill_price_fcfa': 6500, 'is_available': true},
+        // Sold out: its cheap price must not become the "from" price.
+        {'refill_price_fcfa': 5000, 'is_available': false},
+      ],
+      'delivery_zones': [
+        {'latitude': 4.05, 'longitude': 9.70, 'delivery_fee_fcfa': 1500},
+        {'latitude': 4.06, 'longitude': 9.71, 'delivery_fee_fcfa': 1000},
+      ],
+    });
+
+    expect(listing.fromPriceFcfa, 6500);
+    expect(listing.deliveryFeeFcfa, 1000);
+    expect(listing.points, hasLength(2));
+    expect(listing.distanceKmFrom(4.05, 9.70), closeTo(0, 0.001));
+  });
+
+  testWidgets('cards show photo fallback, availability, price and distance',
+      (tester) async {
+    final market = MockDistributorGateway(
+      distributors: [
+        _depot(id: 'dep-near', name: 'Nearby Gas'),
+        _depot(
+          id: 'dep-far',
+          name: 'Far Gas',
+          isOpen: false,
+          logoUrl: 'https://mock.supabase.co/storage/v1/object/public/'
+              'depot-images/dep-far/depot.jpg',
+        ),
+      ],
+      products: [
+        const GasProduct(
+          id: 'p-near',
+          brand: 'Tradex',
+          sizeKg: 12.5,
+          priceFcfa: 7500,
+          accentValue: 0xFFFF5A1F,
+          cylinderValue: 0xFF1C6DD0,
+          distributorId: 'dep-near',
+        ),
+        const GasProduct(
+          id: 'p-far',
+          brand: 'Total',
+          sizeKg: 12.5,
+          priceFcfa: 9000,
+          accentValue: 0xFFE23A2E,
+          cylinderValue: 0xFF1C6DD0,
+          distributorId: 'dep-far',
+        ),
+      ],
+      shopItems: const [],
+      zones: const [
+        DeliveryZone(
+          id: 'z-near',
+          name: 'Akwa, Douala',
+          feeFcfa: 1200,
+          latitude: 4.05,
+          longitude: 9.70,
+          city: 'Douala',
+          distributorId: 'dep-near',
+        ),
+        DeliveryZone(
+          id: 'z-far',
+          name: 'Bonabéri, Douala',
+          feeFcfa: 2000,
+          latitude: 4.20,
+          longitude: 9.80,
+          city: 'Douala',
+          distributorId: 'dep-far',
+        ),
+      ],
+    );
+    final state = AppState(
+      market: market,
+      repository: const _EmptyCatalogueRepository(),
+      demoMode: false,
+      mobileMoneyEnabled: false,
+    );
+    await state.loadMarketplace();
+    await state.setCity('Douala');
+    state.confirmLocation(
+      landmark: 'Akwa market',
+      latitude: 4.051,
+      longitude: 9.701,
+      zoneName: 'Akwa, Douala',
+    );
+
+    await _pump(tester, state, const Scaffold(body: HomeScreen()));
+
+    final strings = MarketStrings(AppLanguage.en);
+    expect(find.text(strings.refillFrom(7500)), findsOneWidget);
+    expect(find.text(strings.refillFrom(9000)), findsOneWidget);
+    expect(find.text(strings.deliveryFeeLabel(1200)), findsOneWidget);
+    expect(find.text(strings.availableForDelivery), findsOneWidget);
+    expect(find.text(strings.unavailableNow), findsOneWidget);
+    expect(find.byKey(const ValueKey('depot-nearest-first')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('depot-distance-dep-near')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('depot-photo-fallback-dep-near')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('depot-photo-dep-far')),
+      findsOneWidget,
+    );
+
+    // Nearest first: the near depot's button sits left of the far one's.
+    final nearX =
+        tester.getTopLeft(find.byKey(const ValueKey('open-depot-dep-near'))).dx;
+    final farX =
+        tester.getTopLeft(find.byKey(const ValueKey('open-depot-dep-far'))).dx;
+    expect(nearX, lessThan(farX));
+  });
+
+  testWidgets('a photo picked on the application form is uploaded and stored',
+      (tester) async {
+    final market = MockDistributorGateway(
+      distributors: const [],
+      products: const [],
+      shopItems: const [],
+      zones: const [],
+      // No depot yet: this account is about to apply.
+      ownerDistributorId: null,
+    );
+    final state = AppState(market: market, demoMode: true);
+    await state.loadMarketplace();
+
+    await _pump(
+      tester,
+      state,
+      const DistributorApplicationScreen(
+        initialCity: 'Buea',
+        pickPhoto: _fakePhoto,
+      ),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('distributor-business')),
+      'Molyko Gas Hub',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('distributor-neighborhood')),
+      'Molyko',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('distributor-phone')),
+      '677451823',
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('pick-depot-photo')));
+    await tester.tap(find.byKey(const ValueKey('pick-depot-photo')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('depot-photo-preview')), findsOneWidget);
+
+    // The form is longer than the viewport; scroll its list to the button.
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('submit-distributor')));
+    await tester.pumpAndSettle();
+
+    expect(market.uploadedDepotPhotos, hasLength(1));
+    expect(state.myDistributor?.logoUrl, market.uploadedDepotPhotos.single);
+    expect(state.myDistributor?.logoUrl, contains('depot-images'));
+  });
+}
+
+Future<Uint8List> _fakePhoto() async =>
+    Uint8List.fromList(const [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);

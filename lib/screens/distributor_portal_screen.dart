@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../data/distributor_service.dart';
@@ -6,6 +8,7 @@ import '../models/distributor.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
+import '../widgets/depot_photo_field.dart';
 import 'distributor/portal_catalogue_tab.dart';
 import 'distributor/portal_orders_tab.dart';
 import 'distributor/portal_riders_tab.dart';
@@ -43,6 +46,13 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
     if (draft == null || !mounted) return;
     setState(() => _savingProfile = true);
     try {
+      // The photo lands first: a rejected detail change must not cost the owner
+      // the picture they just uploaded.
+      if (draft.removePhoto) {
+        await state.removeDepotPhoto();
+      } else if (draft.photoBytes != null) {
+        await state.uploadDepotPhoto(draft.photoBytes!);
+      }
       await state.updateDistributorProfile(
         businessName: draft.businessName,
         neighborhood: draft.neighborhood,
@@ -272,11 +282,19 @@ class _ProfileDraft {
     required this.depotAddress,
     required this.phone,
     required this.brands,
+    this.photoBytes,
+    this.removePhoto = false,
   });
 
   final String businessName;
   final String neighborhood;
   final String depotAddress;
+
+  /// A newly picked shop-front photo, uploaded before the details are saved.
+  final Uint8List? photoBytes;
+
+  /// True when the owner asked to drop the stored photo.
+  final bool removePhoto;
 
   /// Nine digits, no country prefix; the gateway adds `+237`.
   final String phone;
@@ -305,8 +323,10 @@ class _ProfileDialogState extends State<_ProfileDialog> {
       TextEditingController(text: widget.depot.depotAddress);
   late final TextEditingController _phone =
       TextEditingController(text: PaymentPhone.pretty(widget.depot.phone));
-  late final TextEditingController _brands =
+  late   final TextEditingController _brands =
       TextEditingController(text: widget.depot.brandsCarried.join(', '));
+  Uint8List? _photoBytes;
+  bool _removedPhoto = false;
   String? _error;
 
   @override
@@ -339,6 +359,8 @@ class _ProfileDialogState extends State<_ProfileDialog> {
           for (final brand in _brands.text.split(','))
             if (brand.trim().isNotEmpty) brand.trim(),
         ],
+        photoBytes: _photoBytes,
+        removePhoto: _removedPhoto && _photoBytes == null,
       ),
     );
   }
@@ -355,6 +377,20 @@ class _ProfileDialogState extends State<_ProfileDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            DepotPhotoField(
+              strings: strings,
+              photoUrl: _removedPhoto ? null : widget.depot.logoUrl,
+              bytes: _photoBytes,
+              onPick: (bytes) => setState(() {
+                _photoBytes = bytes;
+                _removedPhoto = false;
+              }),
+              onRemove: () => setState(() {
+                _photoBytes = null;
+                _removedPhoto = true;
+              }),
+            ),
+            const SizedBox(height: 12),
             TextField(
               key: const ValueKey('profile-business'),
               controller: _business,

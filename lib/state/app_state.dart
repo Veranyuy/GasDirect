@@ -23,6 +23,7 @@ import '../l10n/gaz_strings.dart';
 import '../models/admin_user.dart';
 import '../models/cash_reconciliation.dart';
 import '../models/delivery_zone.dart';
+import '../models/depot_listing.dart';
 import '../models/distributor.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
@@ -32,6 +33,7 @@ import '../models/payment_status.dart';
 import '../models/rider.dart';
 import '../models/shop_item.dart';
 import '../models/usage_survey.dart';
+import '../utils/depot_ranking.dart';
 import '../utils/payment_phone.dart';
 
 const String kDefaultLandmark = "Bong's Hostel, 2nd floor, black gate";
@@ -219,6 +221,10 @@ class AppState extends ChangeNotifier {
   String get landmark => _landmark;
   double get latitude => _latitude;
   double get longitude => _longitude;
+
+  /// True once the pin carries a usable coordinate pair, which is what lets the
+  /// storefront rank depots by distance.
+  bool get hasLocationFix => _latitude != 0 || _longitude != 0;
   String get zoneName => _zoneName;
   Order? get activeOrder => _activeOrder;
 
@@ -404,6 +410,7 @@ class AppState extends ChangeNotifier {
   String _selectedCity = kDefaultCity;
   String? _selectedDistributorId;
   List<Distributor> _allDistributors = const [];
+  List<DepotListing> _listings = const [];
   Distributor? _myDistributor;
   bool _distributorLoaded = false;
 
@@ -424,6 +431,21 @@ class AppState extends ChangeNotifier {
         for (final depot in _allDistributors)
           if (depot.isApproved && depot.city == _selectedCity) depot,
       ];
+
+  /// The same depots as the storefront cards show them: closest first once the
+  /// customer's location is known, alphabetical otherwise.
+  List<DepotListing> get depotListings {
+    final scoped = [
+      for (final listing in _listings)
+        if (listing.depot.isApproved && listing.depot.city == _selectedCity)
+          listing,
+    ];
+    return rankDepotsByDistance(
+      scoped,
+      latitude: _latitude,
+      longitude: _longitude,
+    );
+  }
 
   /// Approved depots currently accepting orders in [city].
   List<Distributor> get openDistributors => [
@@ -479,7 +501,8 @@ class AppState extends ChangeNotifier {
   /// Reads every approved depot and restores the remembered city.
   Future<void> loadMarketplace() async {
     try {
-      _allDistributors = await _bounded(_market.approved());
+      _listings = await _bounded(_market.listings());
+      _allDistributors = [for (final listing in _listings) listing.depot];
       _marketLoaded = true;
       final chosen = selectedDistributor;
       _selectedDistributorId = chosen?.id;
@@ -590,14 +613,78 @@ class AppState extends ChangeNotifier {
   }
 
   /// Throws [DistributorException]; the form translates the reason.
+  ///
+  /// [photoBytes] is the shop-front photo picked on the form. It uploads as soon
+  /// as the row exists, so a saved application keeps it; a failed upload leaves
+  /// the application standing instead of failing the submission.
   Future<Distributor> applyAsDistributor(
-    DistributorApplication application,
-  ) async {
-    final depot = await _bounded(_market.apply(application));
-    _myDistributor = depot;
+    DistributorApplication application, {
+    Uint8List? photoBytes,
+  }) async {
+    var depot = await _bounded(_market.apply(application));
+    if (photoBytes != null && photoBytes.isNotEmpty) {
+      try {
+        depot = await _saveDepotPhoto(depot, photoBytes);
+      } catch (error) {
+        debugPrint('GazDirect: depot photo not uploaded ($error)');
+      }
+    }
     _distributorLoaded = true;
+    // Refresh the shelf first: it reloads the owner's profile too, and this
+    // fresh row is what must stand afterwards.
+    await loadMarketplace();
+    _myDistributor = depot;
     notifyListeners();
     return depot;
+  }
+
+  /// Uploads a new shop-front photo and points `logo_url` at it.
+  Future<Distributor> uploadDepotPhoto(Uint8List bytes) async {
+    final depot = _myDistributor;
+    if (depot == null) {
+      throw const DistributorException(DistributorFailure.notSignedIn);
+    }
+    final updated = await _saveDepotPhoto(depot, bytes);
+    await loadMarketplace();
+    _myDistributor = updated;
+    notifyListeners();
+    return updated;
+  }
+
+  /// Deletes the stored photo and clears `logo_url`.
+  Future<Distributor> removeDepotPhoto() async {
+    final depot = _myDistributor;
+    if (depot == null) {
+      throw const DistributorException(DistributorFailure.notSignedIn);
+    }
+    final url = depot.logoUrl?.trim() ?? '';
+    if (url.isNotEmpty) {
+      try {
+        await _bounded(_market.deleteDepotPhoto(
+          distributorId: depot.id,
+          imageUrl: url,
+        ));
+      } catch (error) {
+        // Clear the row either way: a stale object must not keep showing.
+        debugPrint('GazDirect: depot photo delete failed ($error)');
+      }
+    }
+    final updated = await _bounded(_market.setLogo(depot.id, null));
+    await loadMarketplace();
+    _myDistributor = updated;
+    notifyListeners();
+    return updated;
+  }
+
+  Future<Distributor> _saveDepotPhoto(
+    Distributor depot,
+    Uint8List bytes,
+  ) async {
+    final url = await _bounded(_market.uploadDepotPhoto(
+      distributorId: depot.id,
+      bytes: bytes,
+    ));
+    return _bounded(_market.setLogo(depot.id, url));
   }
 
   /// Opens or closes the depot to new orders.

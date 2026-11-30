@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/cash_reconciliation.dart';
 import '../models/delivery_zone.dart';
+import '../models/depot_listing.dart';
 import '../models/distributor.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
@@ -18,6 +19,12 @@ import 'order_mapper.dart';
 /// is never what the app shows.
 const String _depotSelect =
     '*, rating_summary:distributor_ratings(rating, review_count)';
+
+/// A depot plus everything a storefront card shows, in the same query: the
+/// refills it sells, and the zones that give it a fee and a position.
+const String _listingSelect =
+    '$_depotSelect, gas_products(refill_price_fcfa, is_available), '
+    'delivery_zones(latitude, longitude, delivery_fee_fcfa)';
 
 /// Each handover with the corrections the depot signed onto it, so a receipt is
 /// read as filed plus its deltas in one query.
@@ -66,6 +73,10 @@ abstract class DistributorGateway {
   /// Approved depots, optionally narrowed to one city. Public: customers read
   /// this without signing in.
   Future<List<Distributor>> approved({String? city});
+
+  /// Approved depots with what a storefront card shows: the cheapest refill on
+  /// sale, the cheapest delivery fee, and the coordinates of their zones.
+  Future<List<DepotListing>> listings({String? city});
 
   /// The signed-in account's own depot, whatever its approval status.
   Future<Distributor?> mine();
@@ -166,6 +177,27 @@ abstract class DistributorGateway {
     required String imageUrl,
   });
 
+  /// Uploads the depot's shop-front photo to `depot-images/<distributorId>/…`
+  /// and returns its public URL. The owner may write this folder before the
+  /// depot is approved, so the photo picked on the application form lands with
+  /// the application.
+  Future<String> uploadDepotPhoto({
+    required String distributorId,
+    required Uint8List bytes,
+    String fileName = '',
+  });
+
+  /// Removes one of the depot's own photos from `depot-images`. A URL outside
+  /// the bucket is ignored; one in another depot's folder is refused.
+  Future<void> deleteDepotPhoto({
+    required String distributorId,
+    required String imageUrl,
+  });
+
+  /// Stores the depot's public photo URL on `logo_url`, or clears it when
+  /// [url] is null.
+  Future<Distributor> setLogo(String id, String? url);
+
   Future<DeliveryZone> saveZone({
     String? id,
     required String distributorId,
@@ -243,6 +275,17 @@ class SupabaseDistributorGateway implements DistributorGateway {
     // alphabetical instead of leaning on the seeded column.
     final rows = await filtered.order('business_name', ascending: true);
     return [for (final row in rows) Distributor.fromJson(row)];
+  }
+
+  @override
+  Future<List<DepotListing>> listings({String? city}) async {
+    final query = _client
+        .from('distributors')
+        .select(_listingSelect)
+        .eq('approval_status', 'approved');
+    final filtered = city == null ? query : query.eq('city', city);
+    final rows = await filtered.order('business_name', ascending: true);
+    return [for (final row in rows) DepotListing.fromJson(row)];
   }
 
   @override
@@ -748,6 +791,66 @@ class SupabaseDistributorGateway implements DistributorGateway {
   }
 
   @override
+  Future<String> uploadDepotPhoto({
+    required String distributorId,
+    required Uint8List bytes,
+    String fileName = '',
+  }) async {
+    final folder = distributorId.trim();
+    if (folder.isEmpty) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    if (bytes.isEmpty || bytes.length > kDepotPhotoMaxBytes) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final storage = _client.storage.from(kDepotImagesBucket);
+    final contentType = shopImageContentType(bytes);
+    final path = '$folder/${DateTime.now().millisecondsSinceEpoch}-depot.'
+        '${shopImageExtension(contentType)}';
+    try {
+      await storage.uploadBinary(
+        path,
+        bytes,
+        fileOptions: FileOptions(
+          contentType: contentType,
+          cacheControl: '3600',
+          upsert: false,
+        ),
+      );
+      return storage.getPublicUrl(path);
+    } catch (error) {
+      debugPrint('GazDirect: depot photo upload failed ($error)');
+      throw const DistributorException(DistributorFailure.unavailable);
+    }
+  }
+
+  @override
+  Future<void> deleteDepotPhoto({
+    required String distributorId,
+    required String imageUrl,
+  }) async {
+    final folder = distributorId.trim();
+    if (folder.isEmpty) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final path = shopImagePathFromUrl(imageUrl, bucket: kDepotImagesBucket);
+    if (path == null) return;
+    if (!path.startsWith('$folder/')) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    try {
+      await _client.storage.from(kDepotImagesBucket).remove([path]);
+    } catch (error) {
+      debugPrint('GazDirect: depot photo delete failed ($error)');
+      throw const DistributorException(DistributorFailure.unavailable);
+    }
+  }
+
+  @override
+  Future<Distributor> setLogo(String id, String? url) =>
+      _writeDistributor(id, {'logo_url': url});
+
+  @override
   Future<DeliveryZone> saveZone({
     String? id,
     required String distributorId,
@@ -997,6 +1100,9 @@ class UnavailableDistributorGateway implements DistributorGateway {
   Future<List<Distributor>> approved({String? city}) async => _offline();
 
   @override
+  Future<List<DepotListing>> listings({String? city}) async => _offline();
+
+  @override
   Future<Distributor?> mine() async => null;
 
   @override
@@ -1092,6 +1198,24 @@ class UnavailableDistributorGateway implements DistributorGateway {
     required String imageUrl,
   }) async =>
       _offline();
+
+  @override
+  Future<String> uploadDepotPhoto({
+    required String distributorId,
+    required Uint8List bytes,
+    String fileName = '',
+  }) async =>
+      _offline();
+
+  @override
+  Future<void> deleteDepotPhoto({
+    required String distributorId,
+    required String imageUrl,
+  }) async =>
+      _offline();
+
+  @override
+  Future<Distributor> setLogo(String id, String? url) async => _offline();
 
   @override
   Future<DeliveryZone> saveZone({
@@ -1229,6 +1353,12 @@ class MockDistributorGateway implements DistributorGateway {
   /// Public photo URLs the mock removed, in deletion order.
   final List<String> deletedShopImages = [];
 
+  /// Depot shop-front URLs the mock handed out, in upload order.
+  final List<String> uploadedDepotPhotos = [];
+
+  /// Depot shop-front URLs the mock removed, in deletion order.
+  final List<String> deletedDepotPhotos = [];
+
   Distributor? _find(String id) {
     for (final depot in _distributors) {
       if (depot.id == id) return depot;
@@ -1265,6 +1395,47 @@ class MockDistributorGateway implements DistributorGateway {
   Future<List<Distributor>> approved({String? city}) async => [
         for (final depot in _distributors)
           if (depot.isApproved && (city == null || depot.city == city)) depot,
+      ];
+
+  @override
+  Future<List<DepotListing>> listings({String? city}) async => [
+        for (final depot in _distributors)
+          if (depot.isApproved && (city == null || depot.city == city))
+            DepotListing(
+              depot: depot,
+              fromPriceFcfa: _cheapestRefill(depot.id),
+              deliveryFeeFcfa: _cheapestFee(depot.id),
+              points: _zonePoints(depot.id),
+            ),
+      ];
+
+  int? _cheapestRefill(String distributorId) {
+    int? cheapest;
+    for (final product in _products) {
+      if (product.distributorId != distributorId || !product.isAvailable) {
+        continue;
+      }
+      if (cheapest == null || product.priceFcfa < cheapest) {
+        cheapest = product.priceFcfa;
+      }
+    }
+    return cheapest;
+  }
+
+  int? _cheapestFee(String distributorId) {
+    int? cheapest;
+    for (final zone in _zones) {
+      if (zone.distributorId != distributorId) continue;
+      if (cheapest == null || zone.feeFcfa < cheapest) cheapest = zone.feeFcfa;
+    }
+    return cheapest;
+  }
+
+  List<DepotPoint> _zonePoints(String distributorId) => [
+        for (final zone in _zones)
+          if (zone.distributorId == distributorId &&
+              (zone.latitude != 0 || zone.longitude != 0))
+            (latitude: zone.latitude, longitude: zone.longitude),
       ];
 
   @override
@@ -1587,6 +1758,51 @@ class MockDistributorGateway implements DistributorGateway {
       throw const DistributorException(DistributorFailure.forbidden);
     }
     deletedShopImages.add(imageUrl);
+  }
+
+  @override
+  Future<String> uploadDepotPhoto({
+    required String distributorId,
+    required Uint8List bytes,
+    String fileName = '',
+  }) async {
+    // Any owner may upload, approved or not: the photo travels with the
+    // application, exactly like the storage policy allows.
+    final depot = _requireOwn(distributorId);
+    if (bytes.isEmpty || bytes.length > kDepotPhotoMaxBytes) {
+      throw const DistributorException(DistributorFailure.invalid);
+    }
+    final extension = shopImageExtension(shopImageContentType(bytes));
+    final url = 'https://mock.supabase.co/storage/v1/object/public/'
+        '$kDepotImagesBucket/${depot.id}/${_seq++}-depot.$extension';
+    uploadedDepotPhotos.add(url);
+    return url;
+  }
+
+  @override
+  Future<void> deleteDepotPhoto({
+    required String distributorId,
+    required String imageUrl,
+  }) async {
+    final depot = _requireOwn(distributorId);
+    final path = shopImagePathFromUrl(imageUrl, bucket: kDepotImagesBucket);
+    if (path == null) return;
+    if (!path.startsWith('${depot.id}/')) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    deletedDepotPhotos.add(imageUrl);
+  }
+
+  @override
+  Future<Distributor> setLogo(String id, String? url) async {
+    final depot = _requireOwn(id);
+    final index = _distributors.indexWhere((row) => row.id == depot.id);
+    final updated = depot.copyWith(
+      logoUrl: url,
+      clearLogo: url == null || url.trim().isEmpty,
+    );
+    if (index >= 0) _distributors[index] = updated;
+    return updated;
   }
 
   @override

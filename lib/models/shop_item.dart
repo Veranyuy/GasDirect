@@ -64,12 +64,16 @@ String shopImageExtension(String contentType) => switch (contentType) {
       _ => 'jpg',
     };
 
-/// Storage path inside [kShopImagesBucket] for one of its public URLs, or null
-/// when [url] points somewhere else (a demo server, an external link).
+/// Storage path inside [bucket] (the public `shop-images` bucket by default)
+/// for one of its public URLs, or null when [url] points somewhere else (a demo
+/// server, an external link, another bucket).
 ///
 /// Deleting a photo needs the object path, not the URL, and the caller may only
 /// remove paths under its own `<distributor_id>/` folder.
-String? shopImagePathFromUrl(String url) {
+String? shopImagePathFromUrl(
+  String url, {
+  String bucket = kShopImagesBucket,
+}) {
   final uri = Uri.tryParse(url.trim());
   if (uri == null) return null;
   final segments = uri.pathSegments;
@@ -77,7 +81,7 @@ String? shopImagePathFromUrl(String url) {
   // `/storage/v1/object/public/<bucket>/<path…>`
   if (marker < 0 || segments.length < marker + 4) return null;
   if (segments[marker + 1] != 'public') return null;
-  if (segments[marker + 2] != kShopImagesBucket) return null;
+  if (segments[marker + 2] != bucket) return null;
   final path = segments.sublist(marker + 3).join('/');
   return path.isEmpty ? null : path;
 }

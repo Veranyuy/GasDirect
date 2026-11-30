@@ -37,6 +37,19 @@ class MarketStrings {
   String get verifiedBadge => _s('Verified', 'Vérifié');
   String startingFee(int fee) =>
       _s('Delivery from $fee FCFA', 'Livraison dès $fee FCFA');
+  String get availableForDelivery =>
+      _s('Available for delivery', 'Livraison disponible');
+  String get unavailableNow => _s('Unavailable', 'Indisponible');
+  String refillFrom(int price) =>
+      _s('Refill from $price FCFA', 'Recharge dès $price FCFA');
+  String deliveryFeeLabel(int fee) =>
+      _s('Delivery $fee FCFA', 'Livraison $fee FCFA');
+
+  /// A distance a customer reads at a glance: one decimal under 10 km, whole
+  /// kilometres beyond it.
+  String distanceLabel(double km) =>
+      km < 10 ? '${km.toStringAsFixed(1)} km' : '${km.round()} km';
+  String get nearestFirst => _s('Nearest first', 'Les plus proches d’abord');
   String ratingLabel(double rating) => rating.toStringAsFixed(1);
   String get viewDepot => _s('View depot', 'Voir le dépôt');
   String get chooseDepot => _s('Order from this depot', 'Commander ici');
@@ -386,6 +399,18 @@ class MarketStrings {
   String get profileRestricted => _s(
         'Approval status and commission are set by GazDirect.',
         'Le statut d’approbation et la commission sont fixés par GazDirect.',
+      );
+  String get depotPhoto => _s('Depot photo', 'Photo du dépôt');
+  String get depotPhotoHelp => _s(
+        'A clear photo of the shop front helps customers find you.',
+        'Une photo nette de la devanture aide les clients à vous trouver.',
+      );
+  String get addDepotPhoto => _s('Add photo', 'Ajouter une photo');
+  String get changeDepotPhoto => _s('Change photo', 'Changer la photo');
+  String get removeDepotPhoto => _s('Remove', 'Retirer');
+  String get depotPhotoFailed => _s(
+        'The depot photo could not be saved.',
+        'La photo du dépôt n’a pas pu être enregistrée.',
       );
 
   // Platform console -------------------------------------------------------
