@@ -43,6 +43,10 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261129180000 | post-delivery reviews: `order_reviews` (one per delivered order via a unique `order_id`), written only through `submit_order_review()`, with trigger-maintained `distributor_ratings` / `rider_ratings` so the app shows the real average instead of the seeded `rating` |
 | 20261129181000 | `guest_order_rider()` reads the rider's live average and review count from `rider_ratings` |
 | 20261129190000 | account deletion: `delete_my_account()` removes the signed-in customer's orders, reviews and `auth.users` row, refusing while a delivery is active or for depot owners, riders and the admin team |
+| 20261129200000 | in-app order alerts: `orders_broadcast` also publishes to `depot:<uuid>` and `rider-orders:<uuid>` (events `depot_order` / `rider_order`) so the portal and rider workspace can alert and reload; payloads carry no phone numbers |
+| 20261130120000 | daily cash reconciliation: `cash_handovers` (one per rider and business day) whose trigger stamps the day's order count, variance and depot, plus `rider_cash_day()` for the rider's own card |
+| 20261130150000 | cash belongs to the delivery day: `orders.delivered_at`, stamped by a trigger and never sent by a client, is what the handover trigger and `rider_cash_day()` bucket in `Africa/Douala` |
+| 20261130160000 | one business day: `rider_day_summary()` and `distributor_earnings()` take "today" from `Africa/Douala` and count a delivery on `delivered_at`, so the rider's delivery and cash cards change over together at local midnight; the depot's week columns start on Monday in Douala and count money and commission on that same delivery day |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
 `bocom_refill_price`, `admin_panel_roles`, `shop_catalog_images`) carry the
@@ -57,6 +61,7 @@ psql "$SUPABASE_DB_URL" -f supabase/tests/rider_privacy.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/order_recovery.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/order_reviews.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/account_deletion.sql
+psql "$SUPABASE_DB_URL" -f supabase/tests/rider_day_summary.sql
 ```
 
 The two Edge Functions live in `../functions/`:
