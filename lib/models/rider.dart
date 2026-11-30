@@ -39,6 +39,7 @@ class Rider {
     this.usesApp = true,
     this.approvalStatus = RiderApproval.approved,
     this.rating = 4.9,
+    this.ratingCount = 0,
     this.latitude = 4.152,
     this.longitude = 9.296,
     this.isOnline = true,
@@ -74,7 +75,11 @@ class Rider {
 
   final RiderApproval approvalStatus;
 
+  /// The live average of this rider's `rider_rating`s; [ratingCount] is how
+  /// many reviews back it. Zero means no review yet, and the seeded 4.9 is
+  /// never shown.
   final double rating;
+  final int ratingCount;
 
   /// Last known GPS fix (`riders.current_lat` / `current_lng`).
   final double latitude;
@@ -128,13 +133,20 @@ class Rider {
         usesApp: usesApp ?? this.usesApp,
         approvalStatus: approvalStatus ?? this.approvalStatus,
         rating: rating,
+        ratingCount: ratingCount,
         latitude: latitude ?? this.latitude,
         longitude: longitude ?? this.longitude,
         isOnline: isOnline ?? this.isOnline,
         distributorId: distributorId ?? this.distributorId,
       );
 
-  factory Rider.fromJson(Map<String, dynamic> json) => Rider(
+  factory Rider.fromJson(Map<String, dynamic> json) {
+    // `rating_summary` is the embedded live average; `guest_order_rider`
+    // returns the same numbers flat. Neither exists for an unreviewed rider.
+    final summary = json['rating_summary'];
+    final live = summary is Map ? summary : const <String, dynamic>{};
+
+    return Rider(
         id: json['id'] as String,
         name: (json['full_name'] ?? json['name']) as String? ?? 'Rider',
         bikePlate: (json['plate_number'] as String?) ??
@@ -147,7 +159,12 @@ class Rider {
         idNumber: json['id_number'] as String?,
         usesApp: json['uses_app'] as bool? ?? true,
         approvalStatus: RiderApproval.fromId(json['approval_status'] as String?),
-        rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
+        rating: (live['rating'] as num?)?.toDouble() ??
+            (json['rating'] as num?)?.toDouble() ??
+            4.9,
+        ratingCount: (live['review_count'] as num?)?.toInt() ??
+            (json['review_count'] as num?)?.toInt() ??
+            0,
         latitude: (json['current_lat'] as num?)?.toDouble() ??
             (json['latitude'] as num?)?.toDouble() ??
             4.152,
@@ -156,7 +173,8 @@ class Rider {
             9.296,
         isOnline: json['is_online'] as bool? ?? true,
         distributorId: json['distributor_id'] as String? ?? '',
-      );
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -189,4 +207,5 @@ const Rider demoRider = Rider(
   name: 'Emmanuel N.',
   bikePlate: 'SW 451 BH',
   phone: '+237677451821',
+  ratingCount: 64,
 );

@@ -36,6 +36,28 @@ abstract class GasRepository {
   /// Calls off an order the customer still owns. The database refuses once
   /// dispatch has started and puts reserved stock back.
   Future<void> cancelOrder(String orderId) async {}
+
+  /// Records the one review a delivered order gets. The database refuses a
+  /// second review, an order that is not delivered, or someone else's order;
+  /// the depot and rider averages move as a side effect.
+  Future<void> submitReview({
+    required String orderId,
+    required int depotRating,
+    int? riderRating,
+    String? comment,
+  }) async {}
+}
+
+/// Why a review was refused. The database owns the rule; the UI only explains
+/// the one outcome worth its own message.
+class ReviewException implements Exception {
+  const ReviewException({this.alreadyReviewed = false});
+
+  /// This order already carries its review.
+  final bool alreadyReviewed;
+
+  @override
+  String toString() => 'ReviewException(alreadyReviewed: $alreadyReviewed)';
 }
 
 /// Release fallback when Supabase could not be reached at startup.
@@ -71,6 +93,15 @@ class UnavailableGasRepository extends GasRepository {
 
   @override
   Future<void> confirmDelivery(String orderId) async => _offline();
+
+  @override
+  Future<void> submitReview({
+    required String orderId,
+    required int depotRating,
+    int? riderRating,
+    String? comment,
+  }) async =>
+      _offline();
 }
 
 class MockGasRepository extends GasRepository {

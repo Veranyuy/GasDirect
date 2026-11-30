@@ -13,10 +13,17 @@
 
 ## Guest-facing RPCs
 
-- `guest_order_rider(p_order_id)` — the assigned rider's name, plate, rating
-  and live coordinates for the caller's own order while it is active (delivered
-  and cancelled orders get nothing), or for any order with a valid
-  `x-dispatch-token`. Never returns phone numbers.
+- `guest_order_rider(p_order_id)` — the assigned rider's name, plate, live
+  review average with its count, and live coordinates for the caller's own
+  order while it is active (delivered and cancelled orders get nothing), or for
+  any order with a valid `x-dispatch-token`. Never returns phone numbers.
+- `submit_order_review(p_order_id, p_depot_rating, p_rider_rating, p_comment)`
+  — records the one review a delivered order gets. It proves ownership like the
+  read policies, refuses an undelivered or foreign order, and takes the depot
+  and rider from the order itself. `order_reviews.order_id` is unique, so a
+  second review is refused by the table, not the app; the averages in
+  `distributor_ratings` / `rider_ratings` are recomputed by trigger and are
+  what the app shows instead of the seeded `rating` columns.
 - `lookup_guest_order(p_order_code, p_phone)` — recovers an order from its
   `GD-XXXXXX` code plus the phone stored on it, rebinds it to the caller's
   guest id, and rate-limits failures per IP.

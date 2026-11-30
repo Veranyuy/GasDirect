@@ -12,6 +12,11 @@ import '../models/shop_item.dart';
 import '../utils/payment_phone.dart';
 import 'order_mapper.dart';
 
+/// Reads a depot with its live review average, so the seeded `rating` column
+/// is never what the app shows.
+const String _depotSelect =
+    '*, rating_summary:distributor_ratings(rating, review_count)';
+
 /// Why a distributor application or a depot action was refused.
 enum DistributorFailure {
   /// No signed-in account, so there is nothing to own the depot.
@@ -202,12 +207,12 @@ class SupabaseDistributorGateway implements DistributorGateway {
   Future<List<Distributor>> approved({String? city}) async {
     final query = _client
         .from('distributors')
-        .select()
+        .select(_depotSelect)
         .eq('approval_status', 'approved');
     final filtered = city == null ? query : query.eq('city', city);
-    final rows = await filtered
-        .order('rating', ascending: false)
-        .order('business_name', ascending: true);
+    // A depot with no review has no average to rank by, so the list stays
+    // alphabetical instead of leaning on the seeded column.
+    final rows = await filtered.order('business_name', ascending: true);
     return [for (final row in rows) Distributor.fromJson(row)];
   }
 
@@ -217,7 +222,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
     if (uid == null) return null;
     final rows = await _client
         .from('distributors')
-        .select()
+        .select(_depotSelect)
         .eq('owner_user_id', uid)
         .limit(1);
     if (rows.isEmpty) return null;
@@ -301,7 +306,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
           .from('distributors')
           .update(patch)
           .eq('id', id)
-          .select()
+          .select(_depotSelect)
           .single();
       return Distributor.fromJson(row);
     } catch (error) {
@@ -766,7 +771,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
     try {
       final rows = await _client
           .from('distributors')
-          .select()
+          .select(_depotSelect)
           .order('created_at', ascending: true);
       return [for (final row in rows) Distributor.fromJson(row)];
     } catch (error) {
@@ -1619,6 +1624,7 @@ List<Distributor> demoDistributors() => const [
         brandsCarried: ['Tradex', 'Total', 'SCTM', 'Bocom'],
         approvalStatus: DistributorApproval.approved,
         rating: 4.9,
+        ratingCount: 128,
       ),
       Distributor(
         id: 'dep-limbe',
@@ -1631,6 +1637,7 @@ List<Distributor> demoDistributors() => const [
         brandsCarried: ['Tradex', 'Bocom'],
         approvalStatus: DistributorApproval.approved,
         rating: 4.6,
+        ratingCount: 74,
       ),
       Distributor(
         id: 'dep-douala',
@@ -1643,6 +1650,7 @@ List<Distributor> demoDistributors() => const [
         brandsCarried: ['Tradex', 'Total'],
         approvalStatus: DistributorApproval.approved,
         rating: 4.5,
+        ratingCount: 51,
       ),
       Distributor(
         id: 'dep-yaounde',
@@ -1655,6 +1663,7 @@ List<Distributor> demoDistributors() => const [
         brandsCarried: ['Total', 'SCTM'],
         approvalStatus: DistributorApproval.approved,
         rating: 4.4,
+        ratingCount: 23,
       ),
     ];
 

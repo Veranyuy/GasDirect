@@ -839,7 +839,7 @@ class _RiderSheet extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (assigned != null)
+                  if (assigned != null && assigned.ratingCount > 0)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,

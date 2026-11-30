@@ -222,11 +222,12 @@ class _DepotHeader extends StatelessWidget {
                 color: const Color(0xFF0F6B39),
                 background: const Color(0xFFE4F5EA),
               ),
-              MarketChip(
-                label: '★ ${strings.ratingLabel(depot.rating)}',
-                color: AppColors.ink,
-                background: AppColors.canvas,
-              ),
+              if (depot.ratingCount > 0)
+                MarketChip(
+                  label: '★ ${strings.ratingLabel(depot.rating)}',
+                  color: AppColors.ink,
+                  background: AppColors.canvas,
+                ),
               for (final brand in depot.brandsCarried)
                 MarketChip(label: brand, background: AppColors.canvas),
             ],

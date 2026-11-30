@@ -40,6 +40,8 @@ After the baseline, the launch-hardening migrations apply in order:
 | 20261128214500 | `orders_guard_rider_writes` exempts the depot that owns an order, so the Distributor Portal can assign its own riders (the guard had silently reverted them) |
 | 20261129090000 | nationwide cities: the riders' Buea/Limbe check and the distributors' four-city check are replaced by a "city must not be blank" rule, so depots, riders, zones and orders can live in any Cameroonian town |
 | 20261129100243 | vendor shop photos: writing to `shop-images` is tied to the path, so an approved depot may insert/update/delete only under `<its distributor_id>/` (admins anywhere); reads stay public and the bucket keeps the image-only 5 MB rules |
+| 20261129180000 | post-delivery reviews: `order_reviews` (one per delivered order via a unique `order_id`), written only through `submit_order_review()`, with trigger-maintained `distributor_ratings` / `rider_ratings` so the app shows the real average instead of the seeded `rating` |
+| 20261129181000 | `guest_order_rider()` reads the rider's live average and review count from `rider_ratings` |
 | 20261129190000 | account deletion: `delete_my_account()` removes the signed-in customer's orders, reviews and `auth.users` row, refusing while a delivery is active or for depot owners, riders and the admin team |
 
 The catalogue and staff migrations that follow (`brands_tradex_total_bocom`,
@@ -53,6 +55,7 @@ Run the transactional checks after a fresh deploy:
 psql "$SUPABASE_DB_URL" -f supabase/tests/orders_zone_guard.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/rider_privacy.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/order_recovery.sql
+psql "$SUPABASE_DB_URL" -f supabase/tests/order_reviews.sql
 psql "$SUPABASE_DB_URL" -f supabase/tests/account_deletion.sql
 ```
 

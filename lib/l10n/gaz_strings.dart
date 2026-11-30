@@ -473,6 +473,25 @@ class GazStrings {
         'Could not cancel the order. Check your connection and try again.',
         'Impossible d’annuler la commande. Vérifiez votre connexion et réessayez.',
       );
+  String get rateOrder =>
+      _s('Rate this delivery', 'Noter cette livraison');
+  String get rateOrderTitle =>
+      _s('How was this delivery?', 'Comment s’est passée la livraison ?');
+  String get rateDepot => _s('The depot', 'Le dépôt');
+  String get rateRider => _s('Your rider', 'Votre livreur');
+  String get rateCommentHint =>
+      _s('Anything to add? (optional)', 'Un commentaire ? (facultatif)');
+  String get rateSubmit => _s('Send review', 'Envoyer l’avis');
+  String get rateThanks =>
+      _s('Thanks — your review is in.', 'Merci — votre avis est enregistré.');
+  String get rateAlready => _s(
+        'You already reviewed this delivery.',
+        'Vous avez déjà noté cette livraison.',
+      );
+  String get rateFailed => _s(
+        'Could not send the review. Check your connection and try again.',
+        'Impossible d’envoyer l’avis. Vérifiez votre connexion et réessayez.',
+      );
   String get recoverOrder =>
       _s('Recover an order', 'Retrouver une commande');
   String get recoverShort => _s('Recover', 'Retrouver');

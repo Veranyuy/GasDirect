@@ -7,6 +7,7 @@ import '../utils/format.dart';
 import '../utils/order_refresh.dart';
 import '../widgets/cancel_order_action.dart';
 import '../widgets/payment_badge.dart';
+import '../widgets/rate_order_sheet.dart';
 import '../widgets/recover_order_sheet.dart';
 import 'tracking_screen.dart';
 
@@ -274,6 +275,26 @@ class _OrderTile extends StatelessWidget {
                   ),
                 ),
                 child: Text(t.cancelOrder),
+              ),
+            ),
+          // The delivery is done and has its one review left to give.
+          if (order.canReview)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: ValueKey('orders-rate-${order.id}'),
+                onPressed: () => showRateOrderSheet(context, order),
+                icon: const Icon(Icons.star_rounded, size: 17),
+                label: Text(t.rateOrder),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF9A6A00),
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 36),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ),
         ],

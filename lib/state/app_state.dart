@@ -25,6 +25,7 @@ import '../models/delivery_zone.dart';
 import '../models/distributor.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
+import '../models/order_review.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
 import '../models/rider.dart';
@@ -1281,6 +1282,37 @@ class AppState extends ChangeNotifier {
     if (!_demoMode) await _saveCache();
     notifyListeners();
     await refreshShopItems();
+  }
+
+  /// Rates a delivered order. The database keeps one review per order and moves
+  /// the depot and rider averages itself; the local row records the review
+  /// right away so the button does not reappear before the next refresh.
+  Future<void> submitReview(
+    Order order, {
+    required int depotRating,
+    int? riderRating,
+    String comment = '',
+  }) async {
+    final ratedRider = order.riderId == null ? null : riderRating;
+    await _bounded(_repository.submitReview(
+      orderId: order.id,
+      depotRating: depotRating,
+      riderRating: ratedRider,
+      comment: comment,
+    ));
+    final index = _orders.indexWhere((row) => row.id == order.id);
+    if (index < 0) return;
+    final review = OrderReview(
+      depotRating: depotRating,
+      riderRating: ratedRider,
+      comment: comment.trim(),
+      createdAt: _clock(),
+    );
+    final next = List.of(_orders);
+    next[index] = next[index].copyWith(review: review);
+    _orders = next;
+    if (!_demoMode) await _saveCache();
+    notifyListeners();
   }
 
   void _adoptActiveOrder() {

@@ -1,4 +1,5 @@
 import 'gas_product.dart';
+import 'order_review.dart';
 import 'payment_method.dart';
 import 'payment_status.dart';
 import 'rider.dart';
@@ -86,6 +87,7 @@ class Order {
     this.rawStatus = '',
     this.isTracked = true,
     this.distributorId = '',
+    this.review,
   });
 
   final String id;
@@ -136,6 +138,10 @@ class Order {
   /// `orders.distributor_id`: the depot that fulfils this order.
   final String distributorId;
 
+  /// The customer's review, once they have rated this delivery. The database
+  /// allows one review per order, so a non-null value means "already rated".
+  final OrderReview? review;
+
   bool get needsConfirmation =>
       rawStatus == 'confirming' || rawStatus == 'pending';
 
@@ -147,6 +153,13 @@ class Order {
   /// delivery. Mirrors the window `cancel_order()` enforces server-side.
   bool get customerCanCancel =>
       status == OrderStatus.pending || status == OrderStatus.confirmed;
+
+  /// True only for a delivered order that still has a depot to rate and has
+  /// not been reviewed yet.
+  bool get canReview =>
+      status == OrderStatus.delivered &&
+      review == null &&
+      distributorId.isNotEmpty;
 
   int get gasSubtotalFcfa => unitPriceFcfa * quantity;
 
@@ -176,6 +189,7 @@ class Order {
     String? city,
     bool? isTracked,
     String? distributorId,
+    OrderReview? review,
   }) =>
       Order(
         id: id,
@@ -201,6 +215,7 @@ class Order {
         distributorId: distributorId ?? this.distributorId,
         riderId: riderId ?? this.riderId,
         rider: rider ?? this.rider,
+        review: review ?? this.review,
         accessories: accessories,
       );
 
@@ -225,6 +240,7 @@ class Order {
         'status': status.id,
         'created_at': createdAt.toIso8601String(),
         'rider_id': riderId ?? rider?.id,
+        'review': review?.toJson(),
         'accessory_items': [
           for (final line in accessories) line.toSnapshot(),
         ],
@@ -252,6 +268,7 @@ class Order {
         isTracked: json['is_tracked'] as bool? ?? true,
         distributorId: json['distributor_id'] as String? ?? '',
         riderId: json['rider_id'] as String?,
+        review: OrderReview.fromJson(json['review']),
         createdAt:
             DateTime.tryParse(json['created_at'] as String? ?? '') ??
                 DateTime.now(),

@@ -121,6 +121,34 @@ class SupabaseGasRepository implements GasRepository {
   }
 
   @override
+  Future<void> submitReview({
+    required String orderId,
+    required int depotRating,
+    int? riderRating,
+    String? comment,
+  }) async {
+    final note = (comment ?? '').trim();
+    try {
+      await _client.rpc(
+        'submit_order_review',
+        params: {
+          'p_order_id': orderId,
+          'p_depot_rating': depotRating,
+          'p_rider_rating': riderRating,
+          'p_comment': note.isEmpty ? null : note,
+        },
+      );
+    } on PostgrestException catch (error) {
+      // `order_reviews.order_id` is unique; the RPC reports that as a normal
+      // duplicate so the screen can say the delivery was already rated.
+      if (error.code == '23505') {
+        throw const ReviewException(alreadyReviewed: true);
+      }
+      rethrow;
+    }
+  }
+
+  @override
   Future<Order> createOrder(Order draft) async {
     final neighborhood = draft.zoneName.replaceAll(' Zone', '').trim();
     // The chosen depot owns the city; the trigger re-derives both server-side,

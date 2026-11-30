@@ -355,21 +355,24 @@ class _DepotCard extends StatelessWidget {
           const Spacer(),
           Row(
             children: [
-              const Icon(
-                Icons.star_rounded,
-                size: 14,
-                color: Color(0xFFE9A93B),
-              ),
-              const SizedBox(width: 3),
-              Text(
-                strings.ratingLabel(depot.rating),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
+              // No stars until a customer has actually reviewed the depot.
+              if (depot.ratingCount > 0) ...[
+                const Icon(
+                  Icons.star_rounded,
+                  size: 14,
+                  color: Color(0xFFE9A93B),
                 ),
-              ),
-              const SizedBox(width: 8),
+                const SizedBox(width: 3),
+                Text(
+                  strings.ratingLabel(depot.rating),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Text(
                   fee == null

@@ -75,6 +75,7 @@ class Distributor {
     this.approvalStatus = DistributorApproval.pending,
     this.isOpen = true,
     this.rating = 5.0,
+    this.ratingCount = 0,
     this.commissionRate = 0.05,
     this.createdAt,
   });
@@ -91,7 +92,12 @@ class Distributor {
   final List<String> brandsCarried;
   final DistributorApproval approvalStatus;
   final bool isOpen;
+
+  /// The live average of `order_reviews.depot_rating`; [ratingCount] is how
+  /// many reviews back it. Zero means the depot has no review yet, and the
+  /// seeded 5.0 is never shown.
   final double rating;
+  final int ratingCount;
 
   /// Share of each delivered order the platform keeps (`0.05` = 5%).
   final double commissionRate;
@@ -119,6 +125,7 @@ class Distributor {
     DistributorApproval? approvalStatus,
     bool? isOpen,
     double? rating,
+    int? ratingCount,
     double? commissionRate,
   }) =>
       Distributor(
@@ -135,11 +142,19 @@ class Distributor {
         approvalStatus: approvalStatus ?? this.approvalStatus,
         isOpen: isOpen ?? this.isOpen,
         rating: rating ?? this.rating,
+        ratingCount: ratingCount ?? this.ratingCount,
         commissionRate: commissionRate ?? this.commissionRate,
         createdAt: createdAt,
       );
 
-  factory Distributor.fromJson(Map<String, dynamic> json) => Distributor(
+  factory Distributor.fromJson(Map<String, dynamic> json) {
+    // PostgREST embeds the live average as `rating_summary`. The seeded
+    // `rating` column is only a fallback, and the count it comes with is what
+    // tells the UI whether there is anything real to show.
+    final summary = json['rating_summary'];
+    final live = summary is Map ? summary : const <String, dynamic>{};
+
+    return Distributor(
         id: json['id'] as String,
         businessName: json['business_name'] as String? ?? '',
         city: json['city'] as String? ?? '',
@@ -160,10 +175,14 @@ class Distributor {
         approvalStatus:
             DistributorApproval.fromId(json['approval_status'] as String?),
         isOpen: json['is_open'] as bool? ?? true,
-        rating: (json['rating'] as num?)?.toDouble() ?? 5.0,
+        rating: (live['rating'] as num?)?.toDouble() ??
+            (json['rating'] as num?)?.toDouble() ??
+            5.0,
+        ratingCount: (live['review_count'] as num?)?.toInt() ?? 0,
         commissionRate: (json['commission_rate'] as num?)?.toDouble() ?? 0.05,
         createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
-      );
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,

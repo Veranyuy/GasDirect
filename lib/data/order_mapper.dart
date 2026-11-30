@@ -1,6 +1,7 @@
 import '../models/delivery_zone.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
+import '../models/order_review.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
 import '../models/rider.dart';
@@ -9,7 +10,8 @@ import '../models/shop_item.dart';
 /// Customer select: the riders table is private, so the rider is loaded
 /// separately through `guest_order_rider` / `dispatchOrderSelect`.
 const String orderSelect =
-    '*, product:gas_products(brand, weight_kg, refill_price_fcfa)';
+    '*, product:gas_products(brand, weight_kg, refill_price_fcfa), '
+    'review:order_reviews(depot_rating, rider_rating, comment, created_at)';
 
 /// Dispatch select, valid only with a `x-dispatch-token` session.
 const String dispatchOrderSelect = '$orderSelect, rider:riders(*)';
@@ -48,6 +50,7 @@ Order orderFromRow(Map<String, dynamic> row) {
     createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
         DateTime.now(),
     rider: rider == null ? null : Rider.fromJson(rider),
+    review: OrderReview.fromJson(row['review']),
     accessories: accessoryLinesFromJson(row['accessory_items']),
   );
 }
