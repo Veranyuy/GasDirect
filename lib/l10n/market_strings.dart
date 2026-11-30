@@ -311,6 +311,25 @@ class MarketStrings {
   String get commissionWeek =>
       _s('Commission this week', 'Commission cette semaine');
   String get pendingOrdersCount => _s('Orders in progress', 'Commandes en cours');
+
+  // Daily cash reconciliation -----------------------------------------------
+  String get cashReconciliation =>
+      _s('Daily cash reconciliation', 'Rapprochement des espèces');
+  String get cashDue => _s('Cash due', 'Espèces dues');
+  String get cashHanded => _s('Handed over', 'Remis');
+  String get cashBalanced => _s('Balanced', 'Équilibré');
+  String get cashAwaiting =>
+      _s('Awaiting handover', 'En attente de remise');
+  String get cashNoRider =>
+      _s('No rider assigned', 'Aucun livreur assigné');
+  String cashShort(String amount) =>
+      _s('Short by $amount', 'Manque $amount');
+  String cashOver(String amount) =>
+      _s('Over by $amount', 'Excédent $amount');
+  String get noCashToday => _s(
+        'No cash activity today.',
+        'Aucune activité en espèces aujourd’hui.',
+      );
   String get closeDepot => _s('Close depot', 'Fermer le dépôt');
   String get openDepot => _s('Open depot', 'Ouvrir le dépôt');
   String get depotIsOpen => _s('Accepting orders', 'Accepte les commandes');

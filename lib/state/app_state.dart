@@ -21,6 +21,7 @@ import '../data/rider_service.dart';
 import '../data/usage_survey_store.dart';
 import '../l10n/gaz_strings.dart';
 import '../models/admin_user.dart';
+import '../models/cash_reconciliation.dart';
 import '../models/delivery_zone.dart';
 import '../models/distributor.dart';
 import '../models/gas_product.dart';
@@ -364,6 +365,19 @@ class AppState extends ChangeNotifier {
   Future<List<Order>> riderJobs() => _bounded(_riderGateway.jobs());
 
   Future<DailyCod> riderDailyCod() => _bounded(_riderGateway.todaySummary());
+
+  /// The rider's own cash due today and any handover they already confirmed.
+  Future<RiderCashDay> riderCashDay() => _bounded(_riderGateway.cashDay());
+
+  /// Records the rider's end-of-day handover. The server stamps the depot,
+  /// order count and variance, so only the counted amount is sent.
+  Future<CashHandover> riderConfirmCashHandover({
+    required int amountFcfa,
+    String? note,
+  }) =>
+      _bounded(
+        _riderGateway.confirmCashHandover(amountFcfa: amountFcfa, note: note),
+      );
 
   /// Advances one of the rider's own deliveries; the last step also records
   /// the cash collected, matching the dispatch console.

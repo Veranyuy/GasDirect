@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/rider_service.dart';
 import '../l10n/gaz_strings.dart';
+import '../models/cash_reconciliation.dart';
 import '../models/order.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
@@ -11,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
 import '../utils/format.dart';
 import '../utils/phone_call.dart';
+import '../widgets/cash_handover_card.dart';
 import '../widgets/gaz_top_bar.dart';
 
 /// The workspace an approved smartphone rider opens from their profile.
@@ -28,6 +30,7 @@ class RiderWorkspaceScreen extends StatefulWidget {
 class _RiderWorkspaceScreenState extends State<RiderWorkspaceScreen> {
   List<Order> _jobs = const [];
   DailyCod _day = const DailyCod();
+  RiderCashDay? _cash;
   bool _loading = true;
   bool _busy = false;
   bool _started = false;
@@ -50,10 +53,12 @@ class _RiderWorkspaceScreenState extends State<RiderWorkspaceScreen> {
     try {
       final jobs = await state.riderJobs();
       final day = await state.riderDailyCod();
+      final cash = await state.riderCashDay();
       if (!mounted) return;
       setState(() {
         _jobs = jobs;
         _day = day;
+        _cash = cash;
         _loading = false;
       });
     } on RiderException catch (error) {
@@ -179,6 +184,10 @@ class _RiderWorkspaceScreenState extends State<RiderWorkspaceScreen> {
                       ),
                       const SizedBox(height: 14),
                       _DaySummary(day: _day, strings: t),
+                      if (_cash != null) ...[
+                        const SizedBox(height: 12),
+                        CashHandoverCard(day: _cash!, onChanged: _load),
+                      ],
                       const SizedBox(height: 18),
                       Row(
                         children: [

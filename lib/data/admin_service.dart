@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/admin_config.dart';
 import '../models/admin_user.dart';
+import '../models/cash_reconciliation.dart';
 import '../models/delivery_zone.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
@@ -73,6 +74,10 @@ abstract class AdminGateway {
   Future<Order> assignRider(Order order, Rider rider, {bool? isTracked});
   Future<Order> advanceOrder(Order order);
   Future<Order> cancelOrder(Order order);
+
+  /// Every rider's cash position for [day], grouped by depot: delivered cash
+  /// orders against the handover each rider confirmed.
+  Future<CashReconciliation> cashDay({DateTime? day});
 
   Future<List<GasProduct>> fetchProducts();
   Future<void> updateProductPrice(String id, int priceFcfa);
@@ -233,6 +238,37 @@ class SupabaseAdminGateway implements AdminGateway {
           .order('created_at', ascending: false)
           .limit(200);
       return [for (final row in rows) orderFromRow(row)];
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
+  @override
+  Future<CashReconciliation> cashDay({DateTime? day}) async {
+    final target = cashDayOf(day ?? DateTime.now());
+    try {
+      final orders = await fetchOrders(since: target);
+      final roster = await fetchRiders();
+      final handoverRows = await _client
+          .from('cash_handovers')
+          .select()
+          .eq('business_date', cashDateKey(target));
+      final depotRows =
+          await _client.from('distributors').select('id, business_name');
+      return CashReconciliation.forDay(
+        day: target,
+        riders: roster,
+        orders: orders,
+        handovers: [
+          for (final row in handoverRows)
+            CashHandover.fromJson(Map<String, dynamic>.from(row)),
+        ],
+        depotNames: {
+          for (final row in depotRows)
+            if (row['id'] != null)
+              '${row['id']}': (row['business_name'] as String?) ?? '',
+        },
+      );
     } catch (error) {
       _fail(error);
     }
@@ -685,6 +721,9 @@ class UnavailableAdminGateway implements AdminGateway {
   Future<Order> cancelOrder(Order order) async => _unavailable();
 
   @override
+  Future<CashReconciliation> cashDay({DateTime? day}) async => _unavailable();
+
+  @override
   Future<List<GasProduct>> fetchProducts() async => _unavailable();
 
   @override
@@ -799,6 +838,8 @@ class MockAdminGateway implements AdminGateway {
     String ownerEmail = kSuperAdminEmail,
     this.password = 'admin1234',
     List<Order>? orders,
+    List<Rider>? riders,
+    List<CashHandover>? handovers,
   })  : _admins = [
           AdminUser(
             id: 'admin-owner',
@@ -812,7 +853,8 @@ class MockAdminGateway implements AdminGateway {
         _products = List.of(demoProducts),
         _shopItems = List.of(demoShopItems),
         _zones = List.of(demoZones),
-        _riders = List.of([demoRider]);
+        _riders = List.of(riders ?? [demoRider]),
+        _handovers = List.of(handovers ?? const <CashHandover>[]);
 
   final String password;
   final List<AdminUser> _admins;
@@ -821,6 +863,7 @@ class MockAdminGateway implements AdminGateway {
   final List<ShopItem> _shopItems;
   final List<DeliveryZone> _zones;
   final List<Rider> _riders;
+  final List<CashHandover> _handovers;
   AdminIdentity? _signedIn;
   int _riderSeq = 1;
   int _shopSeq = 1;
@@ -963,6 +1006,17 @@ class MockAdminGateway implements AdminGateway {
     _requireAdmin();
     return _replace(
       order.copyWith(status: OrderStatus.cancelled, rawStatus: 'cancelled'),
+    );
+  }
+
+  @override
+  Future<CashReconciliation> cashDay({DateTime? day}) async {
+    _requireAdmin();
+    return CashReconciliation.forDay(
+      day: day ?? DateTime.now(),
+      riders: _riders,
+      orders: _orders,
+      handovers: _handovers,
     );
   }
 

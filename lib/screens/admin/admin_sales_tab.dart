@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/admin_strings.dart';
 import '../../models/admin_sales.dart';
+import '../../models/cash_reconciliation.dart';
 import '../../models/order.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
@@ -18,6 +19,7 @@ class AdminSalesTab extends StatefulWidget {
 
 class _AdminSalesTabState extends State<AdminSalesTab> {
   List<Order> _orders = const [];
+  CashReconciliation? _cash;
   bool _loading = true;
   String? _error;
   bool _started = false;
@@ -38,12 +40,13 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
     });
     try {
       final now = DateTime.now();
-      final orders = await gateway.fetchOrders(
-        since: DateTime(now.year, now.month, now.day),
-      );
+      final today = DateTime(now.year, now.month, now.day);
+      final orders = await gateway.fetchOrders(since: today);
+      final cash = await gateway.cashDay(day: today);
       if (!mounted) return;
       setState(() {
         _orders = orders;
+        _cash = cash;
         _loading = false;
       });
     } catch (error) {
@@ -120,6 +123,75 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
               },
             ),
             const SizedBox(height: 20),
+            AdminSectionHeader(title: s.cashTitle),
+            Text(
+              s.cashSubtitle,
+              style: AppText.label.copyWith(color: AppColors.inkMuted),
+            ),
+            const SizedBox(height: 10),
+            if (_cash == null || _cash!.isEmpty)
+              AdminEmptyView(
+                message: s.cashNoActivity,
+                icon: Icons.payments_outlined,
+              )
+            else ...[
+              AdminCard(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _CashTotal(
+                        label: s.cashTotalDue,
+                        value: fcfa(_cash!.totalDueFcfa),
+                      ),
+                    ),
+                    Expanded(
+                      child: _CashTotal(
+                        label: s.cashTotalHanded,
+                        value: fcfa(_cash!.totalHandedOverFcfa),
+                      ),
+                    ),
+                    Expanded(
+                      child: _CashTotal(
+                        label: s.cashVariance,
+                        value: fcfa(_cash!.totalVarianceFcfa),
+                        color: _varianceColor(_cash!.totalVarianceFcfa),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_cash!.hasUnassigned)
+                Padding(
+                  key: const ValueKey('admin-cash-unassigned'),
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                  child: Text(
+                    '${s.cashNoRider} · ${fcfa(_cash!.unassignedDueFcfa)}',
+                    style: AppText.label.copyWith(
+                      color: const Color(0xFF8A5A00),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              for (final entry in _cash!.byDepot.entries) ...[
+                AdminCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.key.isEmpty ? s.cashUnassigned : entry.key,
+                        style: AppText.cardTitle,
+                      ),
+                      const SizedBox(height: 6),
+                      for (final line in entry.value)
+                        _AdminCashLine(line: line, strings: s),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
+            const SizedBox(height: 10),
             Text(s.splitTitle, style: AppText.cardTitle),
             const SizedBox(height: 2),
             // Names the reading, so nobody expects cancelled orders on cards.
@@ -160,6 +232,93 @@ class _AdminSalesTabState extends State<AdminSalesTab> {
                 },
               ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+Color _varianceColor(int varianceFcfa) => varianceFcfa == 0
+    ? AppColors.cashGreenDeep
+    : varianceFcfa < 0
+        ? const Color(0xFFB3261E)
+        : const Color(0xFF8A5A00);
+
+String _cashLabel(AdminStrings strings, RiderCashLine line) {
+  if (!line.isConfirmed) return strings.cashAwaiting;
+  final variance = line.varianceFcfa;
+  if (variance == 0) return strings.cashBalanced;
+  return variance < 0
+      ? strings.cashShort(fcfa(-variance))
+      : strings.cashOver(fcfa(variance));
+}
+
+class _CashTotal extends StatelessWidget {
+  const _CashTotal({required this.label, required this.value, this.color});
+
+  final String label;
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: AppText.label.copyWith(fontSize: 10.5)),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          style: AppText.price.copyWith(fontSize: 15, color: color),
+        ),
+      ],
+    );
+  }
+}
+
+class _AdminCashLine extends StatelessWidget {
+  const _AdminCashLine({required this.line, required this.strings});
+
+  final RiderCashLine line;
+  final AdminStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = !line.isConfirmed
+        ? AppColors.inkMuted
+        : _varianceColor(line.varianceFcfa);
+    return Padding(
+      key: ValueKey('admin-cash-${line.riderId}'),
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  line.riderName.isEmpty ? line.riderId : line.riderName,
+                  style: AppText.label.copyWith(
+                    color: AppColors.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  '${strings.cashDue} ${fcfa(line.cashDueFcfa)} · '
+                  '${strings.cashHanded} ${fcfa(line.handedOverFcfa)}',
+                  style: AppText.label.copyWith(fontSize: 10.5),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            _cashLabel(strings, line),
+            style: AppText.label.copyWith(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
         ],
       ),
     );

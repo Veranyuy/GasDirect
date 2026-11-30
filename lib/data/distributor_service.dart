@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/cash_reconciliation.dart';
 import '../models/delivery_zone.dart';
 import '../models/distributor.dart';
 import '../models/gas_product.dart';
@@ -91,6 +92,10 @@ abstract class DistributorGateway {
   Future<List<Rider>> riders(String distributorId);
 
   Future<DistributorEarnings> earnings();
+
+  /// Per-rider cash due against delivered cash orders for [day], with the
+  /// handover each rider confirmed and the variance between them.
+  Future<CashReconciliation> cashDay(String distributorId, {DateTime? day});
 
   // --- Catalogue and zone management --------------------------------------
 
@@ -398,6 +403,39 @@ class SupabaseDistributorGateway implements DistributorGateway {
     } catch (error) {
       debugPrint('GazDirect: distributor earnings failed ($error)');
       return DistributorEarnings.empty;
+    }
+  }
+
+  @override
+  Future<CashReconciliation> cashDay(
+    String distributorId, {
+    DateTime? day,
+  }) async {
+    final target = cashDayOf(day ?? DateTime.now());
+    try {
+      final depot = await mine();
+      final roster = await riders(distributorId);
+      final orderRows = await orders(distributorId);
+      final rows = await _client
+          .from('cash_handovers')
+          .select()
+          .eq('distributor_id', distributorId)
+          .eq('business_date', cashDateKey(target));
+      return CashReconciliation.forDay(
+        day: target,
+        riders: roster,
+        orders: orderRows,
+        handovers: [
+          for (final row in rows)
+            CashHandover.fromJson(Map<String, dynamic>.from(row)),
+        ],
+        distributorId: distributorId,
+        depotNames: {
+          if (depot != null) distributorId: depot.businessName,
+        },
+      );
+    } catch (error) {
+      _fail(error);
     }
   }
 
@@ -886,6 +924,13 @@ class UnavailableDistributorGateway implements DistributorGateway {
   Future<DistributorEarnings> earnings() async => _offline();
 
   @override
+  Future<CashReconciliation> cashDay(
+    String distributorId, {
+    DateTime? day,
+  }) async =>
+      _offline();
+
+  @override
   Future<GasProduct> saveProduct({
     String? id,
     required String distributorId,
@@ -1010,11 +1055,13 @@ class MockDistributorGateway implements DistributorGateway {
     List<ShopItem>? shopItems,
     List<DeliveryZone>? zones,
     List<Rider>? riders,
+    List<CashHandover>? handovers,
     this.ownerDistributorId = 'dep-buea',
     this.isPlatformAdmin = true,
     this.earningsSummary,
   })  :
         _orders = List.of(orders ?? const <Order>[]),
+        _handovers = List.of(handovers ?? const <CashHandover>[]),
         _distributors = List.of(distributors ?? demoDistributors()),
         _products = List.of(
           products ??
@@ -1041,6 +1088,7 @@ class MockDistributorGateway implements DistributorGateway {
   final bool isPlatformAdmin;
   final DistributorEarnings? earningsSummary;
   final List<Order> _orders;
+  final List<CashHandover> _handovers;
   final List<Distributor> _distributors;
   final List<GasProduct> _products;
   final List<ShopItem> _shopItems;
@@ -1227,6 +1275,23 @@ class MockDistributorGateway implements DistributorGateway {
           .where((order) =>
               order.distributorId == depot.id && order.status.isActive)
           .length,
+    );
+  }
+
+  @override
+  Future<CashReconciliation> cashDay(
+    String distributorId, {
+    DateTime? day,
+  }) async {
+    final depot = _requireOwn(distributorId);
+    final target = cashDayOf(day ?? DateTime.now());
+    return CashReconciliation.forDay(
+      day: target,
+      riders: _riders,
+      orders: _orders,
+      handovers: _handovers,
+      distributorId: distributorId,
+      depotNames: {distributorId: depot.businessName},
     );
   }
 

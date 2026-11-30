@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/market_strings.dart';
+import '../../models/cash_reconciliation.dart';
 import '../../models/distributor.dart';
 import '../../models/rider.dart';
 import '../../state/app_state.dart';
@@ -24,6 +25,7 @@ class PortalRidersTab extends StatefulWidget {
 class _PortalRidersTabState extends State<PortalRidersTab> {
   List<Rider> _riders = const [];
   DistributorEarnings _earnings = DistributorEarnings.empty;
+  CashReconciliation? _cash;
   bool _loading = true;
   bool _failed = false;
   String? _busyRiderId;
@@ -43,10 +45,12 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
       final api = GazScope.of(context).distributorApi;
       final riders = await api.riders(widget.depot.id);
       final earnings = await api.earnings();
+      final cash = await api.cashDay(widget.depot.id);
       if (!mounted) return;
       setState(() {
         _riders = riders;
         _earnings = earnings;
+        _cash = cash;
         _loading = false;
       });
     } catch (_) {
@@ -197,6 +201,43 @@ class _PortalRidersTabState extends State<PortalRidersTab> {
             ],
           ),
           const SizedBox(height: 18),
+          MarketSectionTitle(title: strings.cashReconciliation),
+          if (_cash == null || _cash!.isEmpty)
+            MarketCard(child: MarketEmpty(message: strings.noCashToday))
+          else
+            MarketCard(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+              child: Column(
+                children: [
+                  if (_cash!.hasUnassigned)
+                    Padding(
+                      key: const ValueKey('portal-cash-unassigned'),
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${strings.cashNoRider} · '
+                              '${_cash!.unassignedOrders}',
+                              style: AppText.label.copyWith(
+                                color: AppColors.ink,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            fcfa(_cash!.unassignedDueFcfa),
+                            style: AppText.price.copyWith(fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final line in _cash!.lines)
+                    _CashLineRow(line: line, strings: strings),
+                ],
+              ),
+            ),
+          const SizedBox(height: 18),
           MarketSectionTitle(title: strings.pendingRiders),
           if (pending.isEmpty)
             MarketCard(child: MarketEmpty(message: strings.noPendingRiders))
@@ -277,6 +318,63 @@ class _Stat extends StatelessWidget {
           Text(
             value,
             style: AppText.price.copyWith(fontSize: 15),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CashLineRow extends StatelessWidget {
+  const _CashLineRow({required this.line, required this.strings});
+
+  final RiderCashLine line;
+  final MarketStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final confirmed = line.isConfirmed;
+    final variance = line.varianceFcfa;
+    final color = !confirmed
+        ? AppColors.inkMuted
+        : variance == 0
+            ? AppColors.cashGreenDeep
+            : variance < 0
+                ? const Color(0xFFB3261E)
+                : const Color(0xFF8A5A00);
+    final label = !confirmed
+        ? strings.cashAwaiting
+        : variance == 0
+            ? strings.cashBalanced
+            : variance < 0
+                ? strings.cashShort(fcfa(-variance))
+                : strings.cashOver(fcfa(variance));
+    return Padding(
+      key: ValueKey('portal-cash-${line.riderId}'),
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  line.riderName.isEmpty ? '—' : line.riderName,
+                  style: AppText.cardTitle.copyWith(fontSize: 12),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${strings.cashDue} ${fcfa(line.cashDueFcfa)} · '
+                  '${strings.cashHanded} ${fcfa(line.handedOverFcfa)}',
+                  style: AppText.label.copyWith(fontSize: 10.5),
+                ),
+              ],
+            ),
+          ),
+          MarketChip(
+            label: label,
+            color: color,
+            background: AppColors.canvas,
           ),
         ],
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/cash_reconciliation.dart';
 import '../models/order.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
@@ -104,6 +105,16 @@ abstract class RiderGateway {
   Future<void> setOnline(bool isOnline);
 
   Future<DailyCod> todaySummary();
+
+  /// The rider's own cash due today and the handover they confirmed for it.
+  Future<RiderCashDay> cashDay();
+
+  /// Records today's handover. The gateway computes the day's due and stores
+  /// the difference as the variance, so the client never decides it.
+  Future<CashHandover> confirmCashHandover({
+    required int amountFcfa,
+    String? note,
+  });
 }
 
 class SupabaseRiderGateway implements RiderGateway {
@@ -291,6 +302,69 @@ class SupabaseRiderGateway implements RiderGateway {
       return const DailyCod();
     }
   }
+
+  @override
+  Future<RiderCashDay> cashDay() async {
+    if (_client.auth.currentUser == null) {
+      throw const RiderException(RiderFailure.notSignedIn);
+    }
+    try {
+      final result = await _client.rpc('rider_cash_day');
+      if (result is! List || result.isEmpty) {
+        return RiderCashDay(day: cashDayOf(DateTime.now()));
+      }
+      return RiderCashDay.fromRpc(
+        Map<String, dynamic>.from(result.first as Map),
+      );
+    } catch (error) {
+      debugPrint('GazDirect: rider cash day failed ($error)');
+      throw const RiderException(RiderFailure.unavailable);
+    }
+  }
+
+  @override
+  Future<CashHandover> confirmCashHandover({
+    required int amountFcfa,
+    String? note,
+  }) async {
+    if (amountFcfa < 0) throw const RiderException(RiderFailure.invalid);
+    final uid = _uid;
+    final day = cashDayOf(DateTime.now());
+    try {
+      final riderRows = await _client
+          .from('riders')
+          .select('id')
+          .eq('user_id', uid)
+          .limit(1);
+      if (riderRows.isEmpty) {
+        throw const RiderException(RiderFailure.notApproved);
+      }
+      final row = await _client
+          .from('cash_handovers')
+          .insert({
+            'rider_id': riderRows.first['id'],
+            'business_date': cashDateKey(day),
+            'amount_fcfa': amountFcfa,
+            if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+          })
+          .select()
+          .single();
+      return CashHandover.fromJson(Map<String, dynamic>.from(row));
+    } on RiderException {
+      rethrow;
+    } on PostgrestException catch (error) {
+      debugPrint('GazDirect: cash handover refused (${error.code})');
+      throw RiderException(switch (error.code) {
+        '23505' => RiderFailure.rejected,
+        '42501' => RiderFailure.notApproved,
+        '22000' || '23514' => RiderFailure.invalid,
+        _ => RiderFailure.unavailable,
+      });
+    } catch (error) {
+      debugPrint('GazDirect: cash handover failed ($error)');
+      throw const RiderException(RiderFailure.unavailable);
+    }
+  }
 }
 
 /// Release fallback when Supabase never initialised.
@@ -316,6 +390,16 @@ class UnavailableRiderGateway implements RiderGateway {
 
   @override
   Future<DailyCod> todaySummary() async => _unavailable();
+
+  @override
+  Future<RiderCashDay> cashDay() async => _unavailable();
+
+  @override
+  Future<CashHandover> confirmCashHandover({
+    required int amountFcfa,
+    String? note,
+  }) async =>
+      _unavailable();
 }
 
 /// In-memory rider backend for tests and offline demos.
@@ -324,10 +408,13 @@ class MockRiderGateway implements RiderGateway {
     this.profile,
     List<Order>? orders,
     this.summary,
-  }) : _orders = List.of(orders ?? const <Order>[]);
+    List<CashHandover>? handovers,
+  })  : _orders = List.of(orders ?? const <Order>[]),
+        _handovers = List.of(handovers ?? const <CashHandover>[]);
 
   Rider? profile;
   final List<Order> _orders;
+  final List<CashHandover> _handovers;
   final DailyCod? summary;
   int _sequence = 0;
 
@@ -440,5 +527,60 @@ class MockRiderGateway implements RiderGateway {
       }
     }
     return DailyCod(deliveries: count, cashFcfa: cash);
+  }
+
+  /// Date-agnostic like [todaySummary], so fixtures stay stable whatever day
+  /// the suite runs on; the Supabase gateway uses the server's business day.
+  @override
+  Future<RiderCashDay> cashDay() async {
+    _requireApproved();
+    final riderId = profile!.id;
+    final day = cashDayOf(DateTime.now());
+    var due = 0;
+    var orders = 0;
+    for (final order in _orders) {
+      if (order.status != OrderStatus.delivered) continue;
+      if (order.paymentMethod != PaymentMethod.cashOnDelivery) continue;
+      if ((order.riderId ?? order.rider?.id) != riderId) continue;
+      due += order.totalFcfa;
+      orders++;
+    }
+    CashHandover? handover;
+    for (final row in _handovers) {
+      if (row.riderId == riderId && isSameCashDay(row.day, day)) handover = row;
+    }
+    return RiderCashDay(
+      day: day,
+      cashDueFcfa: due,
+      cashOrders: orders,
+      handover: handover,
+    );
+  }
+
+  @override
+  Future<CashHandover> confirmCashHandover({
+    required int amountFcfa,
+    String? note,
+  }) async {
+    _requireApproved();
+    if (amountFcfa < 0) throw const RiderException(RiderFailure.invalid);
+    final day = cashDayOf(DateTime.now());
+    final riderId = profile!.id;
+    final already = _handovers.any(
+      (row) => row.riderId == riderId && isSameCashDay(row.day, day),
+    );
+    if (already) throw const RiderException(RiderFailure.rejected);
+    final position = await cashDay();
+    final handover = CashHandover(
+      riderId: riderId,
+      day: day,
+      amountFcfa: amountFcfa,
+      varianceFcfa: amountFcfa - position.cashDueFcfa,
+      orderCount: position.cashOrders,
+      note: note?.trim() ?? '',
+      confirmedAt: DateTime.now(),
+    );
+    _handovers.add(handover);
+    return handover;
   }
 }

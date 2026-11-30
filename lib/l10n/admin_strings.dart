@@ -261,6 +261,32 @@ class AdminStrings {
       );
   String get ordersWord => _s('orders', 'commandes');
 
+  // Daily cash reconciliation -----------------------------------------------
+  String get cashTitle =>
+      _s('Daily cash reconciliation', 'Rapprochement des espèces');
+  String get cashSubtitle => _s(
+        'Delivered cash orders against the handover each rider confirmed.',
+        'Commandes en espèces livrées face aux remises confirmées par chaque livreur.',
+      );
+  String get cashDue => _s('Cash due', 'Espèces dues');
+  String get cashHanded => _s('Handed over', 'Remis');
+  String get cashTotalDue => _s('Total due', 'Total dû');
+  String get cashTotalHanded => _s('Total handed over', 'Total remis');
+  String get cashVariance => _s('Variance', 'Écart');
+  String get cashBalanced => _s('Balanced', 'Équilibré');
+  String get cashAwaiting => _s('Awaiting handover', 'En attente de remise');
+  String get cashNoRider =>
+      _s('No rider assigned', 'Aucun livreur assigné');
+  String cashShort(String amount) =>
+      _s('Short by $amount', 'Manque $amount');
+  String cashOver(String amount) =>
+      _s('Over by $amount', 'Excédent $amount');
+  String get cashNoActivity => _s(
+        'No cash activity today.',
+        'Aucune activité en espèces aujourd’hui.',
+      );
+  String get cashUnassigned => _s('No depot', 'Sans dépôt');
+
   // Team --------------------------------------------------------------------
   String get teamSuperOnly =>
       _s('Super admin only', 'Super admin uniquement');

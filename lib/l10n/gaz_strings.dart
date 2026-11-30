@@ -707,6 +707,40 @@ class GazStrings {
       _s('Cash collected today', 'Espèces encaissées aujourd’hui');
   String get riderTodayDeliveries =>
       _s('Deliveries today', 'Livraisons aujourd’hui');
+  String get riderCashTitle =>
+      _s('Daily cash handover', 'Remise des espèces du jour');
+  String get riderCashHint => _s(
+        'The cash you collected from delivered cash orders. Confirm what you hand to the depot.',
+        'Les espèces encaissées sur les commandes livrées. Confirmez ce que vous remettez au dépôt.',
+      );
+  String get riderCashDue => _s('Cash due', 'Espèces dues');
+  String get riderCashHanded => _s('Handed over', 'Remis');
+  String get riderCashConfirm => _s('Confirm handover', 'Confirmer la remise');
+  String get riderCashDialogBody => _s(
+        'Enter the amount you are handing to the depot. A day’s handover can only be confirmed once.',
+        'Saisissez le montant remis au dépôt. Une remise ne peut être confirmée qu’une fois par jour.',
+      );
+  String get riderCashAmount =>
+      _s('Amount handed over (FCFA)', 'Montant remis (FCFA)');
+  String get riderCashNote => _s('Note (optional)', 'Note (facultatif)');
+  String get riderCashDone => _s('Handover confirmed', 'Remise confirmée');
+  String get riderCashAlready => _s(
+        'Today’s handover is already confirmed.',
+        'La remise du jour est déjà confirmée.',
+      );
+  String get riderCashInvalidAmount =>
+      _s('Enter a valid amount.', 'Saisissez un montant valide.');
+  String get riderCashFailed => _s(
+        'Could not confirm the handover — try again',
+        'Confirmation impossible — réessayez',
+      );
+  String get riderCashAwaiting =>
+      _s('Awaiting handover', 'En attente de remise');
+  String get riderCashBalanced => _s('Balanced', 'Équilibré');
+  String riderCashShort(String amount) =>
+      _s('Short by $amount', 'Manque $amount');
+  String riderCashOver(String amount) =>
+      _s('Over by $amount', 'Excédent $amount');
   String get riderCustomerLabel => _s('Customer', 'Client');
   String get riderCollectCash =>
       _s('Cash to collect', 'Espèces à encaisser');
