@@ -17,6 +17,16 @@ class PaymentPrefs {
     }
   }
 
+  /// Forgets the number, e.g. when the account it belonged to is deleted.
+  static Future<void> clear() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(storageKey);
+    } catch (error) {
+      debugPrint('GazDirect: payment phone not cleared ($error)');
+    }
+  }
+
   static Future<void> save(String phone) async {
     if (phone.isEmpty) return;
     try {

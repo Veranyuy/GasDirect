@@ -727,6 +727,35 @@ class AppState extends ChangeNotifier {
     await SessionStore.clear();
   }
 
+  /// Closes the signed-in account for good. The database removes the customer's
+  /// orders, reviews and auth user first; only then does this device forget the
+  /// name, number, cart, delivery pin, survey and cached orders that belonged to
+  /// it.
+  ///
+  /// Throws [AccountDeletionException] when the database refuses, and leaves the
+  /// session untouched so the customer can act on the reason.
+  Future<void> deleteAccount() async {
+    await _bounded(_authGateway.deleteAccount());
+    // Wiped before [signOut] notifies, so no screen can paint the old account.
+    _customerName = '';
+    _paymentPhone = '';
+    _usageSurvey = null;
+    _usageSurveySkipped = false;
+    _orders = const [];
+    _activeOrder = null;
+    _cart.clear();
+    _accessoriesOnly = false;
+    _clearLocation();
+    // Clears the session, admin/rider/depot state and remembered door, and
+    // notifies once with every field already blank.
+    await signOut();
+    await CustomerProfile.saveName('');
+    await PaymentPrefs.clear();
+    await UsageSurveyStore.clear();
+    await UsageSurveyStore.clearSkipped();
+    await OfflineCache.clear();
+  }
+
   bool get dispatchUnlocked => _dispatch.isSignedIn;
 
   /// Localised copy; screens rebuild because [AppState] is a [ChangeNotifier].

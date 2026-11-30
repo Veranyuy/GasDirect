@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../data/auth_service.dart';
 import '../data/background_removal_service.dart';
 import '../l10n/auth_strings.dart';
 import '../state/app_state.dart';
@@ -34,6 +35,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Uint8List? _photo;
 
   bool _riderChecked = false;
+
+  /// True while the deletion RPC runs, so the row cannot be tapped twice.
+  bool _deletingAccount = false;
 
   @override
   void didChangeDependencies() {
@@ -436,6 +440,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
           ),
+          // A guest has no account to close, so the row only exists once the
+          // customer signed in.
+          if (state.isSignedIn) ...[
+            const SizedBox(height: 6),
+            TextButton(
+              key: const ValueKey('profile-delete-account'),
+              onPressed: _deletingAccount ? null : _deleteAccount,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFB42318),
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: Text(AuthStrings(state.language).deleteAccount),
+            ),
+          ],
         ],
       ),
     );
@@ -446,10 +467,72 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final state = GazScope.of(context);
     await state.signOut();
     if (!mounted) return;
-    await Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(builder: (_) => const AuthScreen()),
-      (route) => false,
+    await _openAuthScreen();
+  }
+
+  /// Returns to the sign-up / log-in door and drops the rest of the stack.
+  Future<void> _openAuthScreen() => Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => const AuthScreen()),
+        (route) => false,
+      );
+
+  /// Removes the account after a deliberate confirmation, then returns to the
+  /// sign-up / log-in door. A refusal keeps the session and explains itself.
+  Future<void> _deleteAccount() async {
+    final state = GazScope.of(context);
+    final copy = AuthStrings(state.language);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('delete-account-dialog'),
+        backgroundColor: AppColors.white,
+        title: Text(copy.deleteAccountTitle, style: AppText.cardTitle),
+        content: Text(
+          copy.deleteAccountBody,
+          style: AppText.label.copyWith(height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('delete-account-keep'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(copy.deleteAccountKeep),
+          ),
+          FilledButton(
+            key: const ValueKey('delete-account-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB42318),
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(copy.deleteAccountConfirm),
+          ),
+        ],
+      ),
     );
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _deletingAccount = true);
+    try {
+      await state.deleteAccount();
+      if (!mounted) return;
+      // Shown before the route change: the push future only settles when the
+      // sign-up screen is popped, so awaiting it first would swallow the note.
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(copy.deleteAccountDone)));
+      await _openAuthScreen();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _deletingAccount = false);
+      final failure = error is AccountDeletionException
+          ? error.failure
+          : AccountDeletionFailure.unknown;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(copy.deleteAccountError(failure))),
+        );
+    }
   }
 
   /// The chosen photo when there is one, otherwise the name's initials.

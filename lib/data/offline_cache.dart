@@ -75,6 +75,17 @@ class OfflineCache {
     }
   }
 
+  /// Drops the snapshot, so a deleted account's orders cannot reappear on the
+  /// next offline launch.
+  static Future<void> clear() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(storageKey);
+    } catch (error) {
+      debugPrint('GazDirect: offline cache not cleared ($error)');
+    }
+  }
+
   static Future<void> save(OfflineSnapshot snapshot) async {
     try {
       final prefs = await SharedPreferences.getInstance();

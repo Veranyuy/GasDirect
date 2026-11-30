@@ -197,6 +197,49 @@ class AuthStrings {
 
   // Profile ----------------------------------------------------------------
   String get signOut => _s('Log out', 'Se déconnecter');
+  String get deleteAccount => _s('Delete account', 'Supprimer le compte');
+  String get deleteAccountTitle =>
+      _s('Delete your account?', 'Supprimer votre compte ?');
+  String get deleteAccountBody => _s(
+        'Your account, your order history and your reviews will be deleted '
+            'for good. This cannot be undone.',
+        'Votre compte, votre historique de commandes et vos avis seront '
+            'définitivement supprimés. Cette action est irréversible.',
+      );
+  String get deleteAccountKeep =>
+      _s('Keep my account', 'Garder mon compte');
+  String get deleteAccountConfirm =>
+      _s('Delete for good', 'Supprimer définitivement');
+  String get deleteAccountDone =>
+      _s('Your account has been deleted.', 'Votre compte a été supprimé.');
+
+  /// One sentence per reason the database gives for keeping the account.
+  String deleteAccountError(AccountDeletionFailure failure) =>
+      switch (failure) {
+        AccountDeletionFailure.activeDelivery => _s(
+            'Finish or cancel your deliveries before deleting your account.',
+            'Terminez ou annulez vos livraisons avant de supprimer votre compte.',
+          ),
+        AccountDeletionFailure.linkedAccount => _s(
+            'This account runs a depot or a rider profile, or is on the admin '
+                'team. Contact support to close it.',
+            'Ce compte gère un dépôt ou un profil livreur, ou fait partie de '
+                'l’équipe admin. Contactez le support pour le fermer.',
+          ),
+        AccountDeletionFailure.notSignedIn => _s(
+            'Sign in again to delete your account.',
+            'Reconnectez-vous pour supprimer votre compte.',
+          ),
+        AccountDeletionFailure.unavailable => _s(
+            'Account deletion is unavailable right now. Try again in a moment.',
+            'La suppression de compte est indisponible. Réessayez dans un instant.',
+          ),
+        AccountDeletionFailure.unknown => _s(
+            'We could not delete your account. Try again in a moment.',
+            'Impossible de supprimer votre compte. Réessayez dans un instant.',
+          ),
+      };
+
   String signedInAs(String email) =>
       _s('Signed in as $email', 'Connecté en tant que $email');
 }

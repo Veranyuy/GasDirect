@@ -27,6 +27,33 @@ class AuthFailureException implements Exception {
   String toString() => 'AuthFailureException($failure)';
 }
 
+/// Why the database kept an account instead of deleting it, or why the request
+/// never reached it.
+enum AccountDeletionFailure {
+  /// A delivery is still on the road, so dispatch must keep the order.
+  activeDelivery,
+
+  /// The account owns a depot or rider profile, or is on the admin team.
+  linkedAccount,
+
+  /// The session expired before the request.
+  notSignedIn,
+
+  /// Accounts are not configured, or the link is down.
+  unavailable,
+
+  unknown,
+}
+
+class AccountDeletionException implements Exception {
+  const AccountDeletionException(this.failure);
+
+  final AccountDeletionFailure failure;
+
+  @override
+  String toString() => 'AccountDeletionException($failure)';
+}
+
 /// A signed-in account, or a fresh sign-up that still has to confirm its email.
 class AuthAccount {
   const AuthAccount({
@@ -71,6 +98,11 @@ abstract class AuthGateway {
   });
 
   Future<void> signOut();
+
+  /// Deletes the signed-in customer's account and its data. Gateways without
+  /// accounts refuse with [AccountDeletionFailure.unavailable].
+  Future<void> deleteAccount() async =>
+      throw const AccountDeletionException(AccountDeletionFailure.unavailable);
 
   /// Name and phone stored with the account. Gateways without profile access
   /// return [AccountProfile.empty], which leaves a form untouched.
@@ -203,6 +235,39 @@ class SupabaseAuthGateway implements AuthGateway {
     } catch (error) {
       debugPrint('GazDirect: sign-out failed ($error)');
     }
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    try {
+      await _client.rpc('delete_my_account');
+    } catch (error) {
+      debugPrint('GazDirect: account deletion failed ($error)');
+      throw AccountDeletionException(_deletionFailure(error));
+    }
+    // The user no longer exists, so asking the server to end the session could
+    // only fail; clear what this device holds before the caller signs out.
+    try {
+      await _client.auth.signOut(scope: SignOutScope.local);
+    } catch (error) {
+      debugPrint('GazDirect: deleted account session not cleared ($error)');
+    }
+  }
+
+  /// The SQLSTATEs `delete_my_account()` raises, plus the two transport cases.
+  static AccountDeletionFailure _deletionFailure(Object error) {
+    if (error is TimeoutException || error is SocketException) {
+      return AccountDeletionFailure.unavailable;
+    }
+    if (error is PostgrestException) {
+      return switch (error.code) {
+        '22000' => AccountDeletionFailure.activeDelivery,
+        '55000' => AccountDeletionFailure.linkedAccount,
+        '42501' => AccountDeletionFailure.notSignedIn,
+        _ => AccountDeletionFailure.unknown,
+      };
+    }
+    return AccountDeletionFailure.unknown;
   }
 
   @override

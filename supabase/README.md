@@ -21,6 +21,19 @@
   `GD-XXXXXX` code plus the phone stored on it, rebinds it to the caller's
   guest id, and rate-limits failures per IP.
 
+## Account deletion
+
+`delete_my_account()` lets a signed-in customer close their own account. It
+proves the caller with `auth.uid()`, refuses while a delivery is still active
+(and for accounts that own a depot or rider profile, or sit on the admin team),
+then deletes their orders — payment intents and reviews follow through cascade
+keys — and finally the `auth.users` row, which removes the email, password,
+identities and sessions. Orders are deleted rather than anonymised because
+`orders.customer_id` has NO ACTION and the order guards pin the owner, address
+and phone on client writes. Only `authenticated` may execute it; a guest has no
+account and no grant. Orders placed as a guest before signing in only carry the
+install's `guest_id`, so they are not linked to the account and are left alone.
+
 The `riders` table is readable only by a dispatch session; the public order
 broadcast intentionally omits the rider's phone. Live rider GPS is published on
 `rider:<uuid>` only while that rider has an order that is not delivered or
