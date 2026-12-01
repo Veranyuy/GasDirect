@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../data/distributor_service.dart';
+import '../l10n/legal_strings.dart';
 import '../l10n/market_strings.dart';
 import '../models/distributor.dart';
 import '../state/app_state.dart';
@@ -11,6 +12,7 @@ import '../utils/payment_phone.dart';
 import '../widgets/city_picker_field.dart';
 import '../widgets/depot_photo_field.dart';
 import '../widgets/gaz_top_bar.dart';
+import '../widgets/legal_links.dart';
 
 /// "Register as a Gas Distributor": the depot details the platform owner
 /// reviews. The application always lands pending and the account can only have
@@ -274,6 +276,11 @@ class _DistributorApplicationScreenState
                       ),
                     ),
                   ],
+                  const SizedBox(height: 16),
+                  LegalConsentLinks(
+                    keyPrefix: 'distributor-legal',
+                    intro: LegalStrings(state.language).consentRegistration,
+                  ),
                   const SizedBox(height: 18),
                   SizedBox(
                     height: 50,

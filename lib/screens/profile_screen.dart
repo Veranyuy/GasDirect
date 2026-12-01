@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/payment_phone.dart';
 import '../widgets/distributor_status_card.dart';
+import '../widgets/legal_links.dart';
 import '../widgets/profile_photo_sheet.dart';
 import '../widgets/rider_status_card.dart';
 import 'admin_sign_in_screen.dart';
@@ -364,6 +365,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 14),
+          // Privacy, terms and the refund policy, all one tap away.
+          const LegalLinksCard(keyPrefix: 'profile-legal'),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

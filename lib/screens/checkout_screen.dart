@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/legal_strings.dart';
 import '../models/order.dart';
 import '../models/payment_method.dart';
 import '../state/app_state.dart';
@@ -7,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/payment_phone.dart';
 import '../widgets/gaz_top_bar.dart';
+import '../widgets/legal_links.dart';
 import '../widgets/slide_to_order.dart';
 import 'support_screen.dart';
 import 'payment_screen.dart';
@@ -268,6 +270,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       },
                     ),
                   ],
+                  const SizedBox(height: 22),
+                  // The order itself accepts the marketplace terms and the
+                  // cancellation rules, both readable before the slide.
+                  LegalConsentLinks(
+                    keyPrefix: 'checkout-legal',
+                    intro: LegalStrings(state.language).consentCheckout,
+                  ),
                 ],
               ),
             ),

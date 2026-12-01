@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/rider_service.dart';
+import '../l10n/legal_strings.dart';
 import '../l10n/market_strings.dart';
 import '../models/distributor.dart';
 import '../state/app_state.dart';
@@ -8,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
 import '../widgets/city_picker_field.dart';
 import '../widgets/gaz_top_bar.dart';
+import '../widgets/legal_links.dart';
 
 /// The "Become a Dispatch Rider" form.
 ///
@@ -309,6 +311,11 @@ class _RiderApplicationScreenState extends State<RiderApplicationScreen> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 16),
+                  LegalConsentLinks(
+                    keyPrefix: 'rider-legal',
+                    intro: LegalStrings(state.language).consentRegistration,
+                  ),
                   const SizedBox(height: 18),
                   SizedBox(
                     height: 52,

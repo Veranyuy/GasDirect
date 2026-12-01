@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../data/auth_service.dart';
 import '../l10n/auth_strings.dart';
+import '../l10n/legal_strings.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
 import '../widgets/forgot_password_dialog.dart';
 import '../widgets/language_toggle.dart';
+import '../widgets/legal_links.dart';
 import 'welcome_screen.dart';
 
 /// Sign up, log in, or walk in as a guest.
@@ -355,6 +357,15 @@ class _AuthScreenState extends State<AuthScreen> {
                       ],
                     ),
                   ),
+                  // A new account accepts the privacy, terms and refund
+                  // policies; each is one tap away before signing up.
+                  if (signingUp) ...[
+                    const SizedBox(height: 14),
+                    LegalConsentLinks(
+                      keyPrefix: 'auth-legal',
+                      intro: LegalStrings(state.language).consentSignUp,
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   Row(
                     children: [
