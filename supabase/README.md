@@ -5,8 +5,10 @@
   `baseline/` holds the full snapshot to restore first on a fresh project; see
   `migrations/README.md` for the remote history.
 - `functions/` — `initiate-payment` (sandbox by default, live when provider
-  secrets exist), `payment-webhook` (HMAC-verified provider callback) and
-  `remove-background` (ApyHub cutouts; needs the `APY_TOKEN` secret).
+  secrets exist), `payment-webhook` (HMAC-verified provider callback),
+  `remove-background` (ApyHub cutouts; needs the `APY_TOKEN` secret) and
+  `send-push-notification` (localized FCM order pushes; needs
+  `FIREBASE_SERVICE_ACCOUNT_JSON`).
 - `tests/` — transactional checks (stock race, service-area/fee guard, rider
   privacy, order recovery); safe to run against the live project because they
   all roll back.
@@ -50,6 +52,41 @@ Depots and riders also follow their own topics — `depot:<uuid>` with
 `depot_order` and `rider-orders:<uuid>` with `rider_order` — so an open portal
 or rider workspace can raise an in-app alert and reload. Those payloads carry
 the order id, status, neighbourhood, city and total, never a phone number.
+
+## Push notifications
+
+- `device_push_tokens` — one row per device: `token`, `platform`
+  (`android`/`ios`/`web`), `locale` (`en`/`fr`), `updated_at`, and either the
+  signed-in `user_id` or the install's `guest_id`. A BEFORE trigger derives both
+  identity columns from the request (`auth.uid()`, else the `x-guest-id`
+  header), so the app only sends the token, platform and language. Four RLS
+  policies let a client read, register, refresh and delete only its own row; a
+  rotated token is a new row because the trigger pins `token`.
+- `push_deliveries` — one row per `(order_id, event)`, written only by the Edge
+  Function with the service role. It is the duplicate guard: a replayed trigger
+  is answered `skipped: duplicate` before anything is sent.
+- `orders_push_notify` — AFTER UPDATE trigger on `orders`. On accepted
+  (`confirmed`), declined (`cancelled` with a `decline_code`), `picked_up`,
+  `en_route` and `delivered`, it queues one `pg_net` POST to
+  `functions/v1/send-push-notification` with just `{order_id}`. Failures are
+  logged as warnings, so a missing function or secret never blocks a depot's
+  write.
+- `send-push-notification` — reads the order, derives the event, dedupes, loads
+  the customer's tokens (account or guest) and sends the EN/FR copy through FCM
+  HTTP v1. Without `FIREBASE_SERVICE_ACCOUNT_JSON` it answers
+  `503 push_not_configured` and changes nothing. Deploy it with
+  `--no-verify-jwt` because the caller is a database trigger, not a user; the
+  function only trusts `order_id` and never accepts text or recipients from the
+  caller.
+
+```sh
+supabase secrets set FIREBASE_SERVICE_ACCOUNT_JSON="$(cat service-account.json)"
+supabase functions deploy send-push-notification --no-verify-jwt
+```
+
+`pg_net` is enabled by the `device_push_tokens` migration. Client setup
+(google-services.json, plist, web `--dart-define` flags) is documented in the
+root `README.md`.
 
 ## Password reset links
 

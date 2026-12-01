@@ -12,17 +12,21 @@ import 'data/admin_service.dart';
 import 'data/auth_service.dart';
 import 'data/dispatch_service.dart';
 import 'data/distributor_service.dart';
+import 'data/firebase_push_service.dart';
 import 'data/gas_repository.dart';
 import 'data/order_feed.dart';
 import 'data/payment_service.dart';
+import 'data/push_service.dart';
 import 'data/rider_service.dart';
-import 'data/support_service.dart';
 import 'data/supabase_gas_repository.dart';
+import 'data/supabase_push_tokens.dart';
+import 'data/support_service.dart';
 import 'screens/admin_sign_in_screen.dart';
 import 'screens/reset_password_screen.dart';
 import 'screens/splash_screen.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
+import 'utils/push_navigation.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,6 +57,7 @@ Future<void> main() async {
   RiderGateway riders = const UnavailableRiderGateway();
   DistributorGateway market = const UnavailableDistributorGateway();
   SupportGateway support = const UnavailableSupportGateway();
+  var supabaseReady = false;
   try {
     final guestId = await GuestSession.loadOrCreateId();
     await Supabase.initialize(
@@ -69,9 +74,16 @@ Future<void> main() async {
     riders = SupabaseRiderGateway();
     market = SupabaseDistributorGateway();
     support = SupabaseSupportGateway();
+    supabaseReady = true;
   } catch (error) {
     debugPrint('GazDirect: Supabase unavailable ($error)');
   }
+
+  // Push is optional: without Firebase config (or without Supabase to store
+  // the token) this is the disabled gateway and the app is unchanged.
+  final PushGateway push = supabaseReady
+      ? await FirebasePushGateway.create(tokens: SupabasePushTokenGateway())
+      : const DisabledPushGateway();
 
   runApp(
     GazDirectApp(
@@ -84,6 +96,7 @@ Future<void> main() async {
       riders: riders,
       market: market,
       support: support,
+      push: push,
     ),
   );
 }
@@ -100,6 +113,7 @@ class GazDirectApp extends StatefulWidget {
     this.riders,
     this.market,
     this.support,
+    this.push,
   });
 
   final GasRepository? repository;
@@ -111,6 +125,7 @@ class GazDirectApp extends StatefulWidget {
   final RiderGateway? riders;
   final DistributorGateway? market;
   final SupportGateway? support;
+  final PushGateway? push;
 
   @override
   State<GazDirectApp> createState() => _GazDirectAppState();
@@ -127,6 +142,7 @@ class _GazDirectAppState extends State<GazDirectApp> {
     riders: widget.riders,
     market: widget.market,
     support: widget.support,
+    push: widget.push,
   );
 
   /// True while an admin route is on top, so the panel can use the whole
@@ -137,6 +153,7 @@ class _GazDirectAppState extends State<GazDirectApp> {
   /// push the set-password screen from outside the widget tree.
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<void>? _recoverySub;
+  StreamSubscription<PushTap>? _pushSub;
 
   /// True when a recovery link opened the app, so the set-password screen is
   /// the launch screen instead of something the splash could replace.
@@ -158,6 +175,19 @@ class _GazDirectAppState extends State<GazDirectApp> {
       onError: (Object error) =>
           debugPrint('GazDirect: recovery link failed ($error)'),
     );
+    // A push tap opens the order's tracking, or refill checkout, over whatever
+    // screen is up (including after a cold start from the notification).
+    _pushSub = _state.pushTaps.listen(
+      _openPushTap,
+      onError: (Object error) =>
+          debugPrint('GazDirect: push tap failed ($error)'),
+    );
+  }
+
+  void _openPushTap(PushTap tap) {
+    final context = _navigatorKey.currentContext;
+    if (context == null) return;
+    unawaited(openPushTarget(context, _state, tap));
   }
 
   void _openResetPassword() {
@@ -178,6 +208,7 @@ class _GazDirectAppState extends State<GazDirectApp> {
   @override
   void dispose() {
     _recoverySub?.cancel();
+    _pushSub?.cancel();
     _state.dispose();
     super.dispose();
   }

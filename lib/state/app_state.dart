@@ -17,6 +17,7 @@ import '../data/onboarding_store.dart';
 import '../data/order_feed.dart';
 import '../data/payment_prefs.dart';
 import '../data/payment_service.dart';
+import '../data/push_service.dart';
 import '../data/refill_reminder_store.dart';
 import '../data/rider_service.dart';
 import '../data/support_service.dart';
@@ -60,6 +61,7 @@ class AppState extends ChangeNotifier {
     RiderGateway? riders,
     DistributorGateway? market,
     SupportGateway? support,
+    PushGateway? push,
     bool? mobileMoneyEnabled,
     bool? demoMode,
     DateTime Function()? clock,
@@ -108,7 +110,8 @@ class AppState extends ChangeNotifier {
            support ??
            ((demoMode ?? kDebugMode)
                ? MockSupportGateway()
-               : const UnavailableSupportGateway()) {
+               : const UnavailableSupportGateway()),
+       _push = push ?? const DisabledPushGateway() {
     if (_demoMode) _seedDemoData();
     _paymentSub = _payments.settlements.listen(_applyPaymentResult);
   }
@@ -122,6 +125,9 @@ class AppState extends ChangeNotifier {
   final RiderGateway _riderGateway;
   final DistributorGateway _market;
   final SupportGateway _support;
+
+  /// FCM when this build is configured; a silent no-op otherwise.
+  final PushGateway _push;
 
   /// Ceiling for reads and unlocks; a dead mobile link must resolve into an
   /// error state instead of hanging a spinner.
@@ -945,6 +951,8 @@ class AppState extends ChangeNotifier {
     await loadRiderProfile();
     // A distributor owner lands on their application or portal.
     await loadDistributorProfile();
+    // The token now belongs to this account, not the guest that had it.
+    unawaited(_syncPush(force: true));
   }
 
   /// Clears the Supabase session, the admin identity and the remembered door.
@@ -963,6 +971,8 @@ class AppState extends ChangeNotifier {
     _distributorLoaded = false;
     _stopInboxes();
     notifyListeners();
+    // Back to the install's guest identity for the next order.
+    unawaited(_syncPush(force: true));
     await SessionStore.clear();
   }
 
@@ -1008,6 +1018,8 @@ class AppState extends ChangeNotifier {
     if (language == next) return;
     language = next;
     notifyListeners();
+    // The next push must arrive in the language now on screen.
+    unawaited(_syncPush());
   }
 
   String get coordinatesLabel =>
@@ -1064,6 +1076,31 @@ class AppState extends ChangeNotifier {
   /// the surface that owns them is open.
   Stream<OrderAlert> get orderAlerts => _alertEvents.stream;
 
+  /// Notification taps, resolved to an order id or the refill nudge.
+  Stream<PushTap> get pushTaps => _push.taps;
+
+  /// The push channel, so tests can assert what was registered when.
+  PushGateway get push => _push;
+
+  /// Asks for permission at a moment that makes sense (an order just landed,
+  /// refill reminders were just enabled) and registers this device.
+  Future<void> _registerPush() async {
+    try {
+      await _push.ensureRegistered(locale: language.code);
+    } catch (error) {
+      debugPrint('GazDirect: push registration failed ($error)');
+    }
+  }
+
+  /// Keeps the stored token's language and owner current, without prompting.
+  Future<void> _syncPush({bool force = false}) async {
+    try {
+      await _push.sync(locale: language.code, force: force);
+    } catch (error) {
+      debugPrint('GazDirect: push sync failed ($error)');
+    }
+  }
+
   /// Called once by the splash screen; keeps saved data and flags offline
   /// when the link is down.
   Future<void> load() async {
@@ -1111,6 +1148,9 @@ class AppState extends ChangeNotifier {
     // The marketplace narrows the catalogue to the chosen depot.
     await loadMarketplace();
     await refreshAdminSession();
+    // A returning device re-writes its token in case FCM rotated it while the
+    // app was closed; nothing is asked and nothing is shown.
+    await _syncPush();
   }
 
   /// Writes the last good snapshot so a release launch can start offline.
@@ -1274,6 +1314,8 @@ class AppState extends ChangeNotifier {
     }
     if (!_demoMode) await _saveCache();
     notifyListeners();
+    // An order just landed, a natural moment to offer delivery updates.
+    unawaited(_registerPush());
     return saved;
   }
 
@@ -1469,6 +1511,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await UsageSurveyStore.save(survey);
     await UsageSurveyStore.clearSkipped();
+    // Refill reminders were just enabled, so this is the polite moment.
+    unawaited(_registerPush());
   }
 
   /// Skip action: remembers the choice so the launch prompt stays away.
