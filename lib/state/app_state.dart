@@ -12,6 +12,7 @@ import '../data/customer_profile.dart';
 import '../data/distributor_service.dart';
 import '../data/dispatch_service.dart';
 import '../data/gas_repository.dart';
+import '../data/location_service.dart';
 import '../data/offline_cache.dart';
 import '../data/onboarding_store.dart';
 import '../data/order_feed.dart';
@@ -63,6 +64,7 @@ class AppState extends ChangeNotifier {
     DistributorGateway? market,
     SupportGateway? support,
     PushGateway? push,
+    LocationService? locationService,
     RiderTracker? riderTracker,
     bool? mobileMoneyEnabled,
     bool? demoMode,
@@ -113,6 +115,7 @@ class AppState extends ChangeNotifier {
            ((demoMode ?? kDebugMode)
                ? MockSupportGateway()
                : const UnavailableSupportGateway()),
+       _location = locationService,
        _push = push ?? const DisabledPushGateway() {
     _tracker = riderTracker ?? RiderTracker(onPosition: _pushRiderPosition);
     if (_demoMode) _seedDemoData();
@@ -131,6 +134,10 @@ class AppState extends ChangeNotifier {
 
   /// FCM when this build is configured; a silent no-op otherwise.
   final PushGateway _push;
+
+  /// Device GPS for launch-time distance ranking. Null in tests, so no screen
+  /// ever waits on a permission prompt it cannot answer.
+  final LocationService? _location;
 
   /// Streams the rider's own position while they are on shift with a delivery.
   /// Web and desktop resolve to a tracker that never starts.
@@ -478,12 +485,9 @@ class AppState extends ChangeNotifier {
   /// delivery; either ending stops the stream (and the notification).
   Future<void> _syncRiderTracking() async {
     final rider = _myRider;
-    final onShift = rider != null &&
-        rider.isApproved &&
-        rider.usesApp &&
-        rider.isOnline;
-    final hasDelivery =
-        _riderActiveJobs.any((order) => order.status.isActive);
+    final onShift =
+        rider != null && rider.isApproved && rider.usesApp && rider.isOnline;
+    final hasDelivery = _riderActiveJobs.any((order) => order.status.isActive);
     if (!onShift || !hasDelivery) {
       await _tracker.stop();
       return;
@@ -550,9 +554,7 @@ class AppState extends ChangeNotifier {
     if (index >= 0) {
       _orders = List.of(_orders)..[index] = updated;
     }
-    final jobIndex = _riderActiveJobs.indexWhere(
-      (row) => row.id == updated.id,
-    );
+    final jobIndex = _riderActiveJobs.indexWhere((row) => row.id == updated.id);
     if (jobIndex >= 0) {
       _riderActiveJobs = List.of(_riderActiveJobs)..[jobIndex] = updated;
     }
@@ -635,6 +637,54 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  /// Every approved depot on the platform, nearest first once the customer's
+  /// position is known. The Market tab lists all of them, so a city with no
+  /// depot of its own still sees the closest ones elsewhere.
+  List<DepotListing> get marketListings => rankMarketListings(
+    [
+      for (final listing in _listings)
+        if (listing.depot.isApproved) listing,
+    ],
+    latitude: hasLocationFix ? customerLatitude : null,
+    longitude: hasLocationFix ? customerLongitude : null,
+    homeCity: _selectedCity,
+  );
+
+  /// Paid placements shown on Home, nearest first.
+  List<DepotListing> get featuredListings => [
+    for (final listing in marketListings)
+      if (listing.depot.isFeatured) listing,
+  ];
+
+  /// True when the selected city already has an approved depot.
+  bool get hasLocalDepots => depotListings.isNotEmpty;
+
+  /// How many approved depots exist anywhere. One means every customer should
+  /// be pointed at it, close or not.
+  int get approvedDepotCount =>
+      _listings.where((listing) => listing.depot.isApproved).length;
+
+  /// The closest approved depot, offered when the selected city has none.
+  DepotListing? get nearestAvailableDepot {
+    final ranked = marketListings;
+    if (ranked.isEmpty) return null;
+    for (final listing in ranked) {
+      if (distanceTo(listing) != null) return listing;
+    }
+    return ranked.first;
+  }
+
+  /// Home points at the nearest depot elsewhere when the selected city has no
+  /// depot, or when the platform has exactly one approved depot.
+  bool get shouldSurfaceNearestElsewhere =>
+      _marketLoaded && (!hasLocalDepots || approvedDepotCount == 1);
+
+  /// Straight-line kilometres from the customer to [listing]'s nearest point,
+  /// or null until their position is known.
+  double? distanceTo(DepotListing listing) => hasLocationFix
+      ? listing.distanceKmFrom(customerLatitude, customerLongitude)
+      : null;
+
   /// Approved depots currently accepting orders in [city].
   List<Distributor> get openDistributors => [
     for (final depot in distributors)
@@ -684,6 +734,20 @@ class AppState extends ChangeNotifier {
       }
     }
     return false;
+  }
+
+  /// Asks the device for a fix at launch, so the market ranks depots by real
+  /// distance without the customer opening the pin sheet. A refusal is silent:
+  /// the selected city still orders the list.
+  Future<void> locateCustomer() async {
+    final service = _location;
+    if (service == null) return;
+    try {
+      final fix = await _bounded(service.currentPosition());
+      applyLocationFix(fix.latitude, fix.longitude);
+    } catch (error) {
+      debugPrint('GazDirect: launch location unavailable ($error)');
+    }
   }
 
   /// Reads every approved depot and restores the remembered city.
@@ -1251,6 +1315,9 @@ class AppState extends ChangeNotifier {
     }
     // The marketplace narrows the catalogue to the chosen depot.
     await loadMarketplace();
+    // Not awaited: the first fix can wait on a permission prompt, and Home
+    // must paint the city's depots either way.
+    unawaited(locateCustomer());
     await refreshAdminSession();
     // A returning device re-writes its token in case FCM rotated it while the
     // app was closed; nothing is asked and nothing is shown.

@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../l10n/market_strings.dart';
 import '../models/depot_listing.dart';
-import '../models/distributor.dart';
 import '../models/gas_product.dart';
+import '../models/order.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../widgets/city_selector.dart';
 import '../widgets/cylinder_art.dart';
+import '../widgets/depot_market_card.dart';
 import '../widgets/estimate_disclaimer.dart';
 import '../widgets/market_ui.dart';
 import '../widgets/gas_depletion_card.dart';
@@ -16,12 +17,12 @@ import '../widgets/language_toggle.dart';
 import '../widgets/map_backdrop.dart';
 import '../widgets/shop_item_photo_sheet.dart';
 import 'checkout_screen.dart';
-import 'distributor_screen.dart';
 import '../models/shop_item.dart';
 import 'admin_sign_in_screen.dart';
 import 'dispatch_screen.dart';
 import 'shop_screen.dart';
 import 'smart_pin_screen.dart';
+import 'tracking_screen.dart';
 import 'usage_survey_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -51,7 +52,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void _syncLandmark() {
     final landmark = _state?.landmark;
     if (landmark == null || _landmarkFocus.hasFocus) return;
-    if (_landmarkController.text != landmark) _landmarkController.text = landmark;
+    if (_landmarkController.text != landmark) {
+      _landmarkController.text = landmark;
+    }
   }
 
   @override
@@ -65,51 +68,24 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openCheckout(GasProduct product) async {
     final state = GazScope.of(context);
     state.selectProduct(product);
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const CheckoutScreen()),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const CheckoutScreen()));
   }
 
   Future<void> _openSmartPin() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SmartPinScreen()),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const SmartPinScreen()));
   }
 
   Future<void> _openUsageSurvey() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const UsageSurveyScreen()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const UsageSurveyScreen()));
   }
 
   Future<void> _openShop() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const ShopScreen()),
-    );
-  }
-
-  /// Opens a depot's storefront, asking first when the cart belongs to
-  /// another depot.
-  Future<void> _openDepot(Distributor depot) async {
-    final state = GazScope.of(context);
-    if (state.cartSwitchesDistributor) {
-      final previous = state.selectedDistributor?.businessName ?? '';
-      final proceed = await confirmDepotSwitch(
-        context,
-        from: previous,
-        to: depot.businessName,
-      );
-      if (!proceed) return;
-      await state.selectDistributor(depot, clearCart: true);
-    } else {
-      await state.selectDistributor(depot);
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => DistributorScreen(distributor: depot),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const ShopScreen()));
   }
 
   void _quickReorder() {
@@ -139,14 +115,18 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 10),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _OfflineBanner(
-                busy: state.isLoading,
-                onRetry: state.load,
-              ),
+              child: _OfflineBanner(busy: state.isLoading, onRetry: state.load),
+            ),
+          ],
+          if (state.activeOrder != null) ...[
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _ActiveOrderBanner(order: state.activeOrder!),
             ),
           ],
           const SizedBox(height: 16),
-          _MarketShelf(onOpen: _openDepot),
+          const _HomeDepots(),
           const SizedBox(height: 18),
           if (state.products.isEmpty) ...[
             // A failed fetch is a connection problem; a depot that has not
@@ -222,247 +202,163 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// Verified depots in the selected city, with the depot card the customer taps
-/// to browse that depot's catalogue.
-class _MarketShelf extends StatelessWidget {
-  const _MarketShelf({required this.onOpen});
-
-  final Future<void> Function(Distributor) onOpen;
+/// Paid placements on Home, plus the closest depot elsewhere when the selected
+/// city has none, and the way into the full Market.
+class _HomeDepots extends StatelessWidget {
+  const _HomeDepots();
 
   @override
   Widget build(BuildContext context) {
     final state = GazScope.of(context);
     final strings = MarketStrings(state.language);
-    final listings = state.depotListings;
-    final ranked = state.hasLocationFix &&
-        listings.any(
-          (listing) =>
-              listing.distanceKmFrom(
-                state.customerLatitude,
-                state.customerLongitude,
-              ) !=
-              null,
-        );
+    final featured = state.featuredListings;
+    final nearest = state.nearestAvailableDepot;
+    final showNearest =
+        state.shouldSurfaceNearestElsewhere &&
+        nearest != null &&
+        !featured.any((listing) => listing.depot.id == nearest.depot.id);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  strings.verifiedIn(strings.cityName(state.city)),
-                  style: AppText.sectionTitle.copyWith(fontSize: 15),
-                ),
-              ),
-              if (ranked)
-                MarketChip(
-                  key: const ValueKey('depot-nearest-first'),
-                  label: strings.nearestFirst,
-                  color: const Color(0xFF1C4E9A),
-                  background: const Color(0xFFEAF2FF),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 2),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            strings.marketplaceIntro,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.label.copyWith(fontSize: 11, height: 1.3),
-          ),
-        ),
-        const SizedBox(height: 10),
-        if (listings.isEmpty)
+        if (featured.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: MarketCard(
-              child: MarketEmpty(
-                icon: Icons.storefront_outlined,
-                message: strings.noDepotsIn(strings.cityName(state.city)),
-              ),
-            ),
-          )
-        else
+            child: MarketSectionTitle(title: strings.featuredTitle),
+          ),
           SizedBox(
-            height: 300,
+            height: 248,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-              itemCount: listings.length,
+              itemCount: featured.length,
               separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) => _DepotCard(
-                listing: listings[index],
-                showDistance: ranked,
-                selected:
-                    state.selectedDistributor?.id == listings[index].depot.id,
-                onOpen: () => onOpen(listings[index].depot),
+              itemBuilder: (context, index) => FeaturedDepotCard(
+                listing: featured[index],
+                onOpen: () =>
+                    openDepotStorefront(context, featured[index].depot),
               ),
             ),
           ),
+          const SizedBox(height: 12),
+        ],
+        if (showNearest)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _NearestDepotCard(listing: nearest),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: SizedBox(
+            height: 48,
+            child: FilledButton(
+              key: const ValueKey('browse-market-cta'),
+              onPressed: state.browseDepotsNow,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.ink,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.storefront_rounded, size: 18),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      strings.browseAllDepots,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
 }
 
-class _DepotCard extends StatelessWidget {
-  const _DepotCard({
-    required this.listing,
-    required this.showDistance,
-    required this.selected,
-    required this.onOpen,
-  });
+/// The closest approved depot anywhere, named with its city and distance so it
+/// never reads as a local depot.
+class _NearestDepotCard extends StatelessWidget {
+  const _NearestDepotCard({required this.listing});
 
   final DepotListing listing;
-  final bool showDistance;
-  final bool selected;
-  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final state = GazScope.of(context);
     final strings = MarketStrings(state.language);
     final depot = listing.depot;
-    final km = showDistance
-        ? listing.distanceKmFrom(
-            state.customerLatitude,
-            state.customerLongitude,
-          )
-        : null;
-    final fromPrice = listing.fromPriceFcfa;
-    final fee = listing.deliveryFeeFcfa;
+    final km = state.distanceTo(listing);
 
-    return Container(
-      width: 236,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: selected ? AppColors.flame : AppColors.line,
-          width: selected ? 1.5 : 1,
-        ),
-        boxShadow: softShadow,
-      ),
+    return MarketCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _DepotPhoto(depotId: depot.id, photoUrl: depot.logoUrl ?? ''),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          depot.businessName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.cardTitle.copyWith(fontSize: 13),
-                        ),
-                      ),
-                      // No stars until a customer has actually reviewed it.
-                      if (depot.ratingCount > 0) ...[
-                        const SizedBox(width: 6),
-                        const Icon(
-                          Icons.star_rounded,
-                          size: 13,
-                          color: Color(0xFFE9A93B),
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          strings.ratingLabel(depot.rating),
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ],
-                    ],
+          Text(
+            strings.nearestAvailableDepot,
+            key: const ValueKey('home-nearest-label'),
+            style: AppText.cardTitle.copyWith(fontSize: 13),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            km == null
+                ? strings.cityName(depot.city)
+                : strings.awayIn(
+                    strings.distanceLabel(km),
+                    strings.cityName(depot.city),
                   ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      MarketChip(
-                        key: ValueKey('depot-availability-${depot.id}'),
-                        label: depot.isOpen
-                            ? strings.availableForDelivery
-                            : strings.unavailableNow,
-                        color: depot.isOpen
-                            ? const Color(0xFF0F6B39)
-                            : const Color(0xFF8A5A00),
-                        background: depot.isOpen
-                            ? const Color(0xFFE4F5EA)
-                            : const Color(0xFFFFF4D6),
-                      ),
-                      if (km != null)
-                        MarketChip(
-                          key: ValueKey('depot-distance-${depot.id}'),
-                          label: strings.distanceLabel(km),
-                          color: const Color(0xFF1C4E9A),
-                          background: const Color(0xFFEAF2FF),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    depot.locationLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.label.copyWith(fontSize: 11),
-                  ),
-                  const Spacer(),
-                  if (fromPrice != null)
+            style: AppText.label.copyWith(fontSize: 11.5),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      strings.refillFrom(fromPrice),
-                      key: ValueKey('depot-price-${depot.id}'),
+                      depot.businessName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.flame,
-                      ),
+                      style: AppText.cardTitle.copyWith(fontSize: 13),
                     ),
-                  Text(
-                    fee == null ? depot.city : strings.deliveryFeeLabel(fee),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.label.copyWith(fontSize: 10.5),
-                  ),
-                  const SizedBox(height: 7),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 32,
-                    child: FilledButton(
-                      key: ValueKey('open-depot-${depot.id}'),
-                      onPressed: onOpen,
-                      style: FilledButton.styleFrom(
-                        backgroundColor:
-                            selected ? AppColors.ink : AppColors.flame,
-                        padding: EdgeInsets.zero,
-                        textStyle: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      child: Text(strings.viewDepot),
+                    Text(
+                      depot.locationLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.label.copyWith(fontSize: 11),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 32,
+                child: FilledButton(
+                  key: ValueKey('nearest-depot-open-${depot.id}'),
+                  onPressed: () => openDepotStorefront(context, depot),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.flame,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    textStyle: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  child: Text(strings.viewDepot),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -470,38 +366,68 @@ class _DepotCard extends StatelessWidget {
   }
 }
 
-/// The depot's own photo, or a calm storefront tile while there is none — and
-/// when a stored URL no longer loads.
-class _DepotPhoto extends StatelessWidget {
-  const _DepotPhoto({required this.depotId, required this.photoUrl});
+/// The delivery in progress, one tap from its live tracking screen.
+class _ActiveOrderBanner extends StatelessWidget {
+  const _ActiveOrderBanner({required this.order});
 
-  final String depotId;
-  final String photoUrl;
+  final Order order;
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Container(
-      key: ValueKey('depot-photo-fallback-$depotId'),
-      height: 72,
-      alignment: Alignment.center,
-      color: AppColors.canvas,
-      child: const Icon(
-        Icons.storefront_rounded,
-        size: 30,
-        color: AppColors.inkFaint,
+    final strings = MarketStrings(GazScope.of(context).language);
+
+    return Material(
+      color: AppColors.ink,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: const ValueKey('home-active-order'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => TrackingScreen(order: order)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.local_shipping_rounded,
+                size: 18,
+                color: AppColors.white,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.trackYourDelivery,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.white,
+                      ),
+                    ),
+                    Text(
+                      '${order.code} · ${order.landmark}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xB3FFFFFF),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColors.white,
+              ),
+            ],
+          ),
+        ),
       ),
-    );
-    final url = photoUrl.trim();
-    if (url.isEmpty) return fallback;
-    return Image.network(
-      url,
-      key: ValueKey('depot-photo-$depotId'),
-      height: 72,
-      width: double.infinity,
-      fit: BoxFit.cover,
-      errorBuilder: (_, _, _) => fallback,
-      loadingBuilder: (context, child, progress) =>
-          progress == null ? child : fallback,
     );
   }
 }
@@ -613,10 +539,7 @@ class _CatalogueUnavailable extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               height: 46,
-              child: FilledButton(
-                onPressed: onRetry,
-                child: Text(t.retry),
-              ),
+              child: FilledButton(onPressed: onRetry, child: Text(t.retry)),
             ),
           ],
         ],
@@ -742,16 +665,13 @@ class _HomeHeader extends StatelessWidget {
               color: AppColors.ink,
             ),
           ),
-        LanguageToggle(
-          language: state.language,
-          onChanged: state.setLanguage,
-        ),
+        LanguageToggle(language: state.language, onChanged: state.setLanguage),
       ],
     );
   }
 }
 
- class _CylinderCarousel extends StatelessWidget {
+class _CylinderCarousel extends StatelessWidget {
   const _CylinderCarousel({
     required this.products,
     required this.selectedId,
@@ -820,9 +740,7 @@ class _CylinderCard extends StatelessWidget {
             style: AppText.cardTitle.copyWith(fontSize: 12.5),
           ),
           Expanded(
-            child: Center(
-              child: CylinderArt(product: product, height: 82),
-            ),
+            child: Center(child: CylinderArt(product: product, height: 82)),
           ),
           Text(
             product.brand,
@@ -906,9 +824,7 @@ class _ShopShelf extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Expanded(
-                child: Text(t.shopTitle, style: AppText.sectionTitle),
-              ),
+              Expanded(child: Text(t.shopTitle, style: AppText.sectionTitle)),
               SizedBox(
                 height: 36,
                 child: TextButton(
@@ -1156,7 +1072,10 @@ class _QuickActionsCard extends StatelessWidget {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.flame, width: 1.4),
+                  borderSide: const BorderSide(
+                    color: AppColors.flame,
+                    width: 1.4,
+                  ),
                 ),
               ),
             ),

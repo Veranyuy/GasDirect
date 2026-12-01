@@ -6,6 +6,7 @@ import '../models/order_alert.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import 'home_screen.dart';
+import 'market_screen.dart';
 import 'orders_screen.dart';
 import 'profile_screen.dart';
 import 'usage_survey_screen.dart';
@@ -53,11 +54,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   }
 
   void _onStateChanged() {
-    // A customer recovering from a depot decline lands on the depot shelf.
+    // A customer recovering from a depot decline lands on the Market tab, where
+    // every approved depot is listed nearest-first.
     final state = _state;
     if (state != null && state.browseDepotsRequest != _seenBrowseDepots) {
       _seenBrowseDepots = state.browseDepotsRequest;
-      if (mounted && _index != 0) setState(() => _index = 0);
+      if (mounted && _index != 1) setState(() => _index = 1);
     }
     _scheduleSurveyPrompt();
   }
@@ -77,7 +79,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           action: SnackBarAction(
             label: t.orderAlertView,
             onPressed: () {
-              if (mounted) setState(() => _index = 1);
+              if (mounted) setState(() => _index = 2);
             },
           ),
         ),
@@ -146,6 +148,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         index: _index,
         children: const [
           HomeScreen(),
+          MarketScreen(),
           OrdersScreen(),
           ProfileScreen(),
         ],
@@ -169,6 +172,7 @@ class _BottomBar extends StatelessWidget {
     final t = GazScope.of(context).t;
     final items = <({IconData icon, String label})>[
       (icon: Icons.home_rounded, label: t.navHome),
+      (icon: Icons.storefront_rounded, label: t.navMarket),
       (icon: Icons.receipt_long_rounded, label: t.navOrders),
       (icon: Icons.person_outline_rounded, label: t.navProfile),
     ];
@@ -207,8 +211,10 @@ class _BottomBar extends StatelessWidget {
                             const SizedBox(height: 3),
                             Text(
                               items[i].label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 10,
                                 fontWeight: index == i
                                     ? FontWeight.w700
                                     : FontWeight.w500,

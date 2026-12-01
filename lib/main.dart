@@ -15,6 +15,7 @@ import 'data/distributor_service.dart';
 import 'data/error_reporting.dart';
 import 'data/firebase_push_service.dart';
 import 'data/gas_repository.dart';
+import 'data/location_service.dart';
 import 'data/order_feed.dart';
 import 'data/payment_service.dart';
 import 'data/push_service.dart';
@@ -107,6 +108,7 @@ Future<void> main() async {
       market: market,
       support: support,
       push: push,
+      locationService: const GeolocatorLocationService(),
     ),
   );
 }
@@ -124,6 +126,7 @@ class GazDirectApp extends StatefulWidget {
     this.market,
     this.support,
     this.push,
+    this.locationService,
   });
 
   final GasRepository? repository;
@@ -136,6 +139,10 @@ class GazDirectApp extends StatefulWidget {
   final DistributorGateway? market;
   final SupportGateway? support;
   final PushGateway? push;
+
+  /// Launch-time GPS, supplied by [main]. Tests leave it null, so no screen
+  /// waits on a permission prompt it cannot answer.
+  final LocationService? locationService;
 
   @override
   State<GazDirectApp> createState() => _GazDirectAppState();
@@ -153,6 +160,7 @@ class _GazDirectAppState extends State<GazDirectApp> {
     market: widget.market,
     support: widget.support,
     push: widget.push,
+    locationService: widget.locationService,
   );
 
   /// True while an admin route is on top, so the panel can use the whole
@@ -236,9 +244,7 @@ class _GazDirectAppState extends State<GazDirectApp> {
             ? const ResetPasswordScreen()
             : const SplashScreen(),
         // Deep link for authorized staff; unknown paths keep the customer app.
-        routes: {
-          '/admin': (_) => const AdminSignInScreen(),
-        },
+        routes: {'/admin': (_) => const AdminSignInScreen()},
         navigatorObservers: [_AdminRouteObserver(_fullWidthRoute)],
         builder: (context, child) => ValueListenableBuilder<bool>(
           valueListenable: _fullWidthRoute,

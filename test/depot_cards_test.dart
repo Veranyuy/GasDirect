@@ -16,7 +16,7 @@ import 'package:gazdirect/models/gas_product.dart';
 import 'package:gazdirect/models/order.dart';
 import 'package:gazdirect/models/shop_item.dart';
 import 'package:gazdirect/screens/distributor_application_screen.dart';
-import 'package:gazdirect/screens/home_screen.dart';
+import 'package:gazdirect/screens/market_screen.dart';
 import 'package:gazdirect/state/app_state.dart';
 import 'package:gazdirect/theme/app_theme.dart';
 import 'package:gazdirect/utils/depot_ranking.dart';
@@ -46,8 +46,7 @@ class _EmptyCatalogueRepository extends GasRepository {
   Future<Order?> recoverOrder({
     required String code,
     required String phone,
-  }) async =>
-      null;
+  }) async => null;
 
   @override
   Future<void> confirmDelivery(String orderId) async {}
@@ -71,16 +70,15 @@ Distributor _depot({
   String city = 'Douala',
   bool isOpen = true,
   String? logoUrl,
-}) =>
-    Distributor(
-      id: id,
-      businessName: name,
-      city: city,
-      phone: '+237677451823',
-      approvalStatus: DistributorApproval.approved,
-      isOpen: isOpen,
-      logoUrl: logoUrl,
-    );
+}) => Distributor(
+  id: id,
+  businessName: name,
+  city: city,
+  phone: '+237677451823',
+  approvalStatus: DistributorApproval.approved,
+  isOpen: isOpen,
+  logoUrl: logoUrl,
+);
 
 DepotListing _listing(Distributor depot, double? latitude, double? longitude) =>
     DepotListing(
@@ -152,8 +150,9 @@ void main() {
     expect(listing.distanceKmFrom(4.05, 9.70), closeTo(0, 0.001));
   });
 
-  testWidgets('cards show photo fallback, availability, price and distance',
-      (tester) async {
+  testWidgets('cards show photo fallback, availability, price and distance', (
+    tester,
+  ) async {
     final market = MockDistributorGateway(
       distributors: [
         _depot(id: 'dep-near', name: 'Nearby Gas'),
@@ -161,7 +160,8 @@ void main() {
           id: 'dep-far',
           name: 'Far Gas',
           isOpen: false,
-          logoUrl: 'https://mock.supabase.co/storage/v1/object/public/'
+          logoUrl:
+              'https://mock.supabase.co/storage/v1/object/public/'
               'depot-images/dep-far/depot.jpg',
         ),
       ],
@@ -222,14 +222,14 @@ void main() {
       zoneName: 'Akwa, Douala',
     );
 
-    await _pump(tester, state, const Scaffold(body: HomeScreen()));
+    await _pump(tester, state, const Scaffold(body: MarketScreen()));
 
     final strings = MarketStrings(AppLanguage.en);
     expect(find.text(strings.refillFrom(7500)), findsOneWidget);
     expect(find.text(strings.refillFrom(9000)), findsOneWidget);
     expect(find.text(strings.deliveryFeeLabel(1200)), findsOneWidget);
-    expect(find.text(strings.availableForDelivery), findsOneWidget);
-    expect(find.text(strings.unavailableNow), findsOneWidget);
+    expect(find.text(strings.openNow), findsOneWidget);
+    expect(find.text(strings.closedNow), findsOneWidget);
     expect(find.byKey(const ValueKey('depot-nearest-first')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('depot-distance-dep-near')),
@@ -239,21 +239,21 @@ void main() {
       find.byKey(const ValueKey('depot-photo-fallback-dep-near')),
       findsOneWidget,
     );
-    expect(
-      find.byKey(const ValueKey('depot-photo-dep-far')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('depot-photo-dep-far')), findsOneWidget);
 
-    // Nearest first: the near depot's button sits left of the far one's.
-    final nearX =
-        tester.getTopLeft(find.byKey(const ValueKey('open-depot-dep-near'))).dx;
-    final farX =
-        tester.getTopLeft(find.byKey(const ValueKey('open-depot-dep-far'))).dx;
-    expect(nearX, lessThan(farX));
+    // Nearest first: the near depot's card sits above the far one's.
+    final nearY = tester
+        .getTopLeft(find.byKey(const ValueKey('open-depot-dep-near')))
+        .dy;
+    final farY = tester
+        .getTopLeft(find.byKey(const ValueKey('open-depot-dep-far')))
+        .dy;
+    expect(nearY, lessThan(farY));
   });
 
-  testWidgets('a form photo is uploaded, and a replacement drops the old one',
-      (tester) async {
+  testWidgets('a form photo is uploaded, and a replacement drops the old one', (
+    tester,
+  ) async {
     final market = MockDistributorGateway(
       distributors: const [],
       products: const [],
@@ -397,7 +397,8 @@ void main() {
             'code': 'PGRST200',
             'details': 'Searched for a foreign key relationship.',
             'hint': null,
-            'message': 'Could not find a relationship between '
+            'message':
+                'Could not find a relationship between '
                 "'distributors' and 'gas_products' in the schema cache",
           }),
           400,
@@ -422,8 +423,11 @@ void main() {
       );
     });
     final gateway = SupabaseDistributorGateway(
-      client: SupabaseClient('http://127.0.0.1:54321', 'test-anon-key',
-          httpClient: client),
+      client: SupabaseClient(
+        'http://127.0.0.1:54321',
+        'test-anon-key',
+        httpClient: client,
+      ),
     );
 
     final listings = await gateway.listings(city: 'Douala');
@@ -436,8 +440,9 @@ void main() {
     expect(listings.single.points, isEmpty);
   });
 
-  testWidgets('a zone centre copied on load is not a customer location',
-      (tester) async {
+  testWidgets('a zone centre copied on load is not a customer location', (
+    tester,
+  ) async {
     final market = MockDistributorGateway(
       distributors: [
         _depot(id: 'dep-near', name: 'Nearby Gas'),
@@ -469,17 +474,19 @@ void main() {
     // the customer yet.
     expect(state.hasLocationFix, isFalse);
 
-    await _pump(tester, state, const Scaffold(body: HomeScreen()));
+    await _pump(tester, state, const Scaffold(body: MarketScreen()));
 
     expect(find.byKey(const ValueKey('depot-nearest-first')), findsNothing);
     expect(find.byKey(const ValueKey('depot-distance-dep-near')), findsNothing);
     // Alphabetical, not nearest first: "Far Gas" has no coordinates, so a
     // distance ranking would put it last.
-    final farX =
-        tester.getTopLeft(find.byKey(const ValueKey('open-depot-dep-far'))).dx;
-    final nearX =
-        tester.getTopLeft(find.byKey(const ValueKey('open-depot-dep-near'))).dx;
-    expect(farX, lessThan(nearX));
+    final farY = tester
+        .getTopLeft(find.byKey(const ValueKey('open-depot-dep-far')))
+        .dy;
+    final nearY = tester
+        .getTopLeft(find.byKey(const ValueKey('open-depot-dep-near')))
+        .dy;
+    expect(farY, lessThan(nearY));
   });
 }
 

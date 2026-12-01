@@ -6,6 +6,7 @@ import '../../models/distributor.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/admin/admin_ui.dart';
+import 'admin_distributor_details.dart';
 
 /// Platform console: approve, reject or suspend depot applications in all four
 /// cities and set each depot's commission. The super admin never dispatches a
@@ -54,18 +55,22 @@ class _AdminDistributorsTabState extends State<AdminDistributorsTab> {
   MarketStrings get _strings => MarketStrings(GazScope.of(context).language);
 
   List<Distributor> get _filtered => [
-        for (final depot in _distributors)
-          if (_city == 'All Cities' || depot.city == _city) depot,
-      ];
+    for (final depot in _distributors)
+      if (_city == 'All Cities' || depot.city == _city) depot,
+  ];
 
   Future<void> _setApproval(
     Distributor depot,
     DistributorApproval status,
   ) async {
     final strings = _strings;
+    final state = GazScope.of(context);
     setState(() => _busyId = depot.id);
     try {
-      await GazScope.of(context).distributorApi.setApproval(depot.id, status);
+      await state.distributorApi.setApproval(depot.id, status);
+      // The verdict goes live for customers immediately, not after their next
+      // launch: the app-wide depot list is re-read before the tab reloads.
+      await state.refreshDistributor();
       _toast(strings.approvalUpdated);
       await _load();
     } catch (_) {
@@ -129,8 +134,7 @@ class _AdminDistributorsTabState extends State<AdminDistributorsTab> {
     }
     setState(() => _busyId = depot.id);
     try {
-      await GazScope.of(context)
-          .distributorApi
+      await GazScope.of(context).distributorApi
           .setCommission(depot.id, percent / 100);
       _toast(strings.commissionUpdated);
       await _load();
@@ -139,6 +143,43 @@ class _AdminDistributorsTabState extends State<AdminDistributorsTab> {
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
+  }
+
+  /// Everything the depot submitted, the owner behind it, and the verdict and
+  /// Featured controls, in one sheet opened before approving or rejecting.
+  Future<void> _openDetails(Distributor depot) async {
+    final api = GazScope.of(context).distributorApi;
+    var emails = const <String, String>{};
+    int? cylinders;
+    int? zones;
+    try {
+      emails = await api.ownerEmails();
+    } catch (_) {
+      // The sheet opens without the owner's email.
+    }
+    try {
+      cylinders = (await api.products(depot.id)).length;
+    } catch (_) {
+      // Not readable for this depot; the row shows a dash.
+    }
+    try {
+      zones = (await api.zones(depot.id)).length;
+    } catch (_) {
+      // Not readable for this depot; the row shows a dash.
+    }
+    if (!mounted) return;
+    await showDistributorDetails(
+      context,
+      depot: depot,
+      ownerEmail: emails[depot.id],
+      cylinderCount: cylinders,
+      zoneCount: zones,
+      onChanged: (updated) async {
+        if (!mounted) return;
+        await GazScope.of(context).refreshDistributor();
+        if (mounted) await _load();
+      },
+    );
   }
 
   void _toast(String message) {
@@ -198,6 +239,7 @@ class _AdminDistributorsTabState extends State<AdminDistributorsTab> {
                 onSuspend: () =>
                     _setApproval(depot, DistributorApproval.suspended),
                 onCommission: () => _editCommission(depot),
+                onDetails: () => _openDetails(depot),
               ),
             ),
       ],
@@ -232,9 +274,7 @@ class AdminCityFilter extends StatelessWidget {
           final selected = option == city;
           return ChoiceChip(
             key: ValueKey('admin-city-$option'),
-            label: Text(
-              option == 'All Cities' ? strings.allCities : option,
-            ),
+            label: Text(option == 'All Cities' ? strings.allCities : option),
             selected: selected,
             onSelected: (_) => onChanged(option),
             backgroundColor: AppColors.white,
@@ -261,6 +301,7 @@ class _DistributorCard extends StatelessWidget {
     required this.onReject,
     required this.onSuspend,
     required this.onCommission,
+    required this.onDetails,
   });
 
   final Distributor depot;
@@ -270,6 +311,7 @@ class _DistributorCard extends StatelessWidget {
   final VoidCallback onReject;
   final VoidCallback onSuspend;
   final VoidCallback onCommission;
+  final VoidCallback onDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -279,99 +321,107 @@ class _DistributorCard extends StatelessWidget {
       _ => const Color(0xFF8A5A00),
     };
 
-    return AdminCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  depot.businessName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.cardTitle.copyWith(fontSize: 14),
-                ),
-              ),
-              AdminChip(
-                label: depot.approvalStatus.id.toUpperCase(),
-                color: tone,
-                background: tone.withValues(alpha: 0.12),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            '${depot.locationLabel} · ${depot.phone}',
-            style: AppText.label.copyWith(fontSize: 11),
-          ),
-          if (depot.brandsCarried.isNotEmpty)
-            Text(
-              '${strings.brandsLabel}: ${depot.brandsCarried.join(', ')}',
-              style: AppText.label.copyWith(fontSize: 11),
-            ),
-          if ((depot.registrationNumber ?? '').isNotEmpty)
-            Text(
-              '${strings.registrationLabel}: ${depot.registrationNumber}',
-              style: AppText.label.copyWith(fontSize: 11),
-            ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Text(
-                strings.commissionRate,
-                style: AppText.label.copyWith(fontSize: 11),
-              ),
-              const SizedBox(width: 6),
-              TextButton(
-                key: ValueKey('commission-${depot.id}'),
-                onPressed: busy ? null : onCommission,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  textStyle: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
+    return GestureDetector(
+      key: ValueKey('admin-depot-${depot.id}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: busy ? null : onDetails,
+      child: AdminCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    depot.businessName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.cardTitle.copyWith(fontSize: 14),
                   ),
                 ),
-                child: Text(
-                  strings.commissionPercent(depot.commissionRate),
+                AdminChip(
+                  label: depot.approvalStatus.id.toUpperCase(),
+                  color: tone,
+                  background: tone.withValues(alpha: 0.12),
                 ),
-              ),
-              const Spacer(),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${depot.locationLabel} · ${depot.phone}',
+              style: AppText.label.copyWith(fontSize: 11),
+            ),
+            if (depot.brandsCarried.isNotEmpty)
               Text(
-                depot.isOpen ? strings.openNow : strings.closedNow,
+                '${strings.brandsLabel}: ${depot.brandsCarried.join(', ')}',
                 style: AppText.label.copyWith(fontSize: 11),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (depot.approvalStatus != DistributorApproval.approved)
-                _Action(
-                  label: strings.approveAction,
-                  keyName: 'approve-${depot.id}',
-                  primary: true,
-                  onPressed: busy ? null : onApprove,
+            if ((depot.registrationNumber ?? '').isNotEmpty)
+              Text(
+                '${strings.registrationLabel}: ${depot.registrationNumber}',
+                style: AppText.label.copyWith(fontSize: 11),
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  strings.commissionRate,
+                  style: AppText.label.copyWith(fontSize: 11),
                 ),
-              if (depot.approvalStatus == DistributorApproval.pending)
-                _Action(
-                  label: strings.reject,
-                  keyName: 'reject-${depot.id}',
-                  onPressed: busy ? null : onReject,
+                const SizedBox(width: 6),
+                TextButton(
+                  key: ValueKey('commission-${depot.id}'),
+                  onPressed: busy ? null : onCommission,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    textStyle: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  child: Text(strings.commissionPercent(depot.commissionRate)),
                 ),
-              if (depot.approvalStatus == DistributorApproval.approved)
-                _Action(
-                  label: strings.suspend,
-                  keyName: 'suspend-${depot.id}',
-                  onPressed: busy ? null : onSuspend,
+                const Spacer(),
+                Text(
+                  depot.isOpen ? strings.openNow : strings.closedNow,
+                  style: AppText.label.copyWith(fontSize: 11),
                 ),
-            ],
-          ),
-        ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (depot.approvalStatus != DistributorApproval.approved)
+                  _Action(
+                    label: strings.approveAction,
+                    keyName: 'approve-${depot.id}',
+                    primary: true,
+                    onPressed: busy ? null : onApprove,
+                  ),
+                if (depot.approvalStatus == DistributorApproval.pending)
+                  _Action(
+                    label: strings.reject,
+                    keyName: 'reject-${depot.id}',
+                    onPressed: busy ? null : onReject,
+                  ),
+                if (depot.approvalStatus == DistributorApproval.approved)
+                  _Action(
+                    label: strings.suspend,
+                    keyName: 'suspend-${depot.id}',
+                    onPressed: busy ? null : onSuspend,
+                  ),
+                _Action(
+                  label: strings.viewDetails,
+                  keyName: 'view-details-${depot.id}',
+                  onPressed: busy ? null : onDetails,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1151,6 +1151,7 @@ class GazStrings {
 
   // Navigation / profile --------------------------------------------------
   String get navHome => _s('Home', 'Accueil');
+  String get navMarket => _s('Market', 'Marché');
   String get navOrders => _s('Orders', 'Commandes');
   String get navProfile => _s('Profile', 'Profil');
   String get profileTitle => _s('Profile', 'Profil');

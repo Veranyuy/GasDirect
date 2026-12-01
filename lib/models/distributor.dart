@@ -28,13 +28,20 @@ const List<String> kCameroonCities = [
 
 /// Trims a typed city and collapses inner runs of spaces, so "  Kumba  " is
 /// stored as `Kumba`.
-String normalizeCity(String raw) =>
-    raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+String normalizeCity(String raw) => raw.trim().replaceAll(RegExp(r'\s+'), ' ');
 
 /// True when [city] is one of the shortlisted names, ignoring case.
 bool isKnownCity(String city) {
   final wanted = normalizeCity(city).toLowerCase();
   return kCameroonCities.any((known) => known.toLowerCase() == wanted);
+}
+
+/// Trims an optional text column; a blank stored value reads as null so the UI
+/// shows its own "not provided" copy.
+String? _optionalText(Object? value) {
+  if (value is! String) return null;
+  final text = value.trim();
+  return text.isEmpty ? null : text;
 }
 
 /// Public Storage bucket depot photos upload to.
@@ -62,11 +69,11 @@ enum DistributorApproval {
   bool get isApproved => this == DistributorApproval.approved;
 
   static DistributorApproval fromId(String? id) => switch (id) {
-        'approved' => approved,
-        'rejected' => rejected,
-        'suspended' => suspended,
-        _ => pending,
-      };
+    'approved' => approved,
+    'rejected' => rejected,
+    'suspended' => suspended,
+    _ => pending,
+  };
 }
 
 /// Row shape for the `distributors` table: one verified local gas depot.
@@ -89,6 +96,8 @@ class Distributor {
     this.rating = 5.0,
     this.ratingCount = 0,
     this.commissionRate = 0.05,
+    this.isFeatured = false,
+    this.featuredTagline,
     this.createdAt,
   });
 
@@ -119,6 +128,15 @@ class Distributor {
 
   /// Share of each delivered order the platform keeps (`0.05` = 5%).
   final double commissionRate;
+
+  /// Paid placement: the platform console shows this depot in Home's Featured
+  /// shelf. Owners can never set it themselves.
+  final bool isFeatured;
+
+  /// The short sponsor line shown under a featured depot; null when the
+  /// platform did not write one.
+  final String? featuredTagline;
+
   final DateTime? createdAt;
 
   bool get isApproved => approvalStatus.isApproved;
@@ -151,28 +169,34 @@ class Distributor {
     double? rating,
     int? ratingCount,
     double? commissionRate,
+    bool? isFeatured,
+    String? featuredTagline,
     bool clearLogo = false,
-  }) =>
-      Distributor(
-        id: id,
-        businessName: businessName ?? this.businessName,
-        city: city ?? this.city,
-        phone: phone ?? this.phone,
-        ownerUserId: ownerUserId,
-        neighborhood: neighborhood ?? this.neighborhood,
-        depotAddress: depotAddress ?? this.depotAddress,
-        logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
-        registrationNumber: registrationNumber ?? this.registrationNumber,
-        latitude: latitude ?? this.latitude,
-        longitude: longitude ?? this.longitude,
-        brandsCarried: brandsCarried ?? this.brandsCarried,
-        approvalStatus: approvalStatus ?? this.approvalStatus,
-        isOpen: isOpen ?? this.isOpen,
-        rating: rating ?? this.rating,
-        ratingCount: ratingCount ?? this.ratingCount,
-        commissionRate: commissionRate ?? this.commissionRate,
-        createdAt: createdAt,
-      );
+    bool clearFeaturedTagline = false,
+  }) => Distributor(
+    id: id,
+    businessName: businessName ?? this.businessName,
+    city: city ?? this.city,
+    phone: phone ?? this.phone,
+    ownerUserId: ownerUserId,
+    neighborhood: neighborhood ?? this.neighborhood,
+    depotAddress: depotAddress ?? this.depotAddress,
+    logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
+    registrationNumber: registrationNumber ?? this.registrationNumber,
+    latitude: latitude ?? this.latitude,
+    longitude: longitude ?? this.longitude,
+    brandsCarried: brandsCarried ?? this.brandsCarried,
+    approvalStatus: approvalStatus ?? this.approvalStatus,
+    isOpen: isOpen ?? this.isOpen,
+    rating: rating ?? this.rating,
+    ratingCount: ratingCount ?? this.ratingCount,
+    commissionRate: commissionRate ?? this.commissionRate,
+    isFeatured: isFeatured ?? this.isFeatured,
+    featuredTagline: clearFeaturedTagline
+        ? null
+        : (featuredTagline ?? this.featuredTagline),
+    createdAt: createdAt,
+  );
 
   factory Distributor.fromJson(Map<String, dynamic> json) {
     // PostgREST embeds the live average as `rating_summary`. The seeded
@@ -182,56 +206,62 @@ class Distributor {
     final live = summary is Map ? summary : const <String, dynamic>{};
 
     return Distributor(
-        id: json['id'] as String,
-        businessName: json['business_name'] as String? ?? '',
-        city: json['city'] as String? ?? '',
-        phone: json['phone'] as String? ?? '',
-        ownerUserId: json['owner_user_id'] as String?,
-        neighborhood: json['neighborhood'] as String? ?? '',
-        depotAddress: json['depot_address'] as String? ?? '',
-        logoUrl: json['logo_url'] as String?,
-        registrationNumber: json['registration_number'] as String?,
-        latitude: (json['latitude'] as num?)?.toDouble(),
-        longitude: (json['longitude'] as num?)?.toDouble(),
-        brandsCarried: switch (json['brands_carried']) {
-          List<dynamic> list => [
-              for (final brand in list)
-                if (brand is String) brand,
-            ],
-          String text when text.isNotEmpty => [text],
-          _ => const [],
-        },
-        approvalStatus:
-            DistributorApproval.fromId(json['approval_status'] as String?),
-        isOpen: json['is_open'] as bool? ?? true,
-        rating: (live['rating'] as num?)?.toDouble() ??
-            (json['rating'] as num?)?.toDouble() ??
-            5.0,
-        ratingCount: (live['review_count'] as num?)?.toInt() ?? 0,
-        commissionRate: (json['commission_rate'] as num?)?.toDouble() ?? 0.05,
-        createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
+      id: json['id'] as String,
+      businessName: json['business_name'] as String? ?? '',
+      city: json['city'] as String? ?? '',
+      phone: json['phone'] as String? ?? '',
+      ownerUserId: json['owner_user_id'] as String?,
+      neighborhood: json['neighborhood'] as String? ?? '',
+      depotAddress: json['depot_address'] as String? ?? '',
+      logoUrl: json['logo_url'] as String?,
+      registrationNumber: json['registration_number'] as String?,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+      brandsCarried: switch (json['brands_carried']) {
+        List<dynamic> list => [
+          for (final brand in list)
+            if (brand is String) brand,
+        ],
+        String text when text.isNotEmpty => [text],
+        _ => const [],
+      },
+      approvalStatus: DistributorApproval.fromId(
+        json['approval_status'] as String?,
+      ),
+      isOpen: json['is_open'] as bool? ?? true,
+      rating:
+          (live['rating'] as num?)?.toDouble() ??
+          (json['rating'] as num?)?.toDouble() ??
+          5.0,
+      ratingCount: (live['review_count'] as num?)?.toInt() ?? 0,
+      commissionRate: (json['commission_rate'] as num?)?.toDouble() ?? 0.05,
+      isFeatured: json['is_featured'] as bool? ?? false,
+      featuredTagline: _optionalText(json['featured_tagline']),
+      createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'business_name': businessName,
-        'city': city,
-        'phone': phone,
-        'owner_user_id': ownerUserId,
-        'neighborhood': neighborhood,
-        'depot_address': depotAddress,
-        'logo_url': logoUrl,
-        'registration_number': registrationNumber,
-        'latitude': latitude,
-        'longitude': longitude,
-        'brands_carried': brandsCarried,
-        'approval_status': approvalStatus.id,
-        'is_open': isOpen,
-        'rating': rating,
-        'commission_rate': commissionRate,
-        'created_at': createdAt?.toIso8601String(),
-      };
+    'id': id,
+    'business_name': businessName,
+    'city': city,
+    'phone': phone,
+    'owner_user_id': ownerUserId,
+    'neighborhood': neighborhood,
+    'depot_address': depotAddress,
+    'logo_url': logoUrl,
+    'registration_number': registrationNumber,
+    'latitude': latitude,
+    'longitude': longitude,
+    'brands_carried': brandsCarried,
+    'approval_status': approvalStatus.id,
+    'is_open': isOpen,
+    'rating': rating,
+    'commission_rate': commissionRate,
+    'is_featured': isFeatured,
+    'featured_tagline': featuredTagline,
+    'created_at': createdAt?.toIso8601String(),
+  };
 }
 
 /// What the "Register as a Gas Distributor" form collects.
@@ -286,18 +316,17 @@ class DistributorEarnings {
 
   static const DistributorEarnings empty = DistributorEarnings();
 
-  factory DistributorEarnings.fromJson(Map<String, dynamic> json) =>
-      DistributorEarnings(
-        todayOrders: (json['today_orders'] as num?)?.toInt() ?? 0,
-        todayCashFcfa: (json['today_cash_fcfa'] as num?)?.toInt() ?? 0,
-        weekOrders: (json['week_orders'] as num?)?.toInt() ?? 0,
-        weekCashFcfa: (json['week_cash_fcfa'] as num?)?.toInt() ?? 0,
-        todayCommissionFcfa:
-            (json['today_commission_fcfa'] as num?)?.toInt() ?? 0,
-        weekCommissionFcfa:
-            (json['week_commission_fcfa'] as num?)?.toInt() ?? 0,
-        pendingOrders: (json['pending_orders'] as num?)?.toInt() ?? 0,
-      );
+  factory DistributorEarnings.fromJson(
+    Map<String, dynamic> json,
+  ) => DistributorEarnings(
+    todayOrders: (json['today_orders'] as num?)?.toInt() ?? 0,
+    todayCashFcfa: (json['today_cash_fcfa'] as num?)?.toInt() ?? 0,
+    weekOrders: (json['week_orders'] as num?)?.toInt() ?? 0,
+    weekCashFcfa: (json['week_cash_fcfa'] as num?)?.toInt() ?? 0,
+    todayCommissionFcfa: (json['today_commission_fcfa'] as num?)?.toInt() ?? 0,
+    weekCommissionFcfa: (json['week_commission_fcfa'] as num?)?.toInt() ?? 0,
+    pendingOrders: (json['pending_orders'] as num?)?.toInt() ?? 0,
+  );
 }
 
 /// One row of `platform_analytics()`: a distributor, a city or the platform.

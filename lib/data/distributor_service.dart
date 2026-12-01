@@ -134,10 +134,7 @@ abstract class DistributorGateway {
   /// Earlier business days whose delivered cash has no confirmed handover, so
   /// a backlog from a day nobody opened is visible without paging through the
   /// calendar. Cash with no rider is not part of it: nobody can confirm it.
-  Future<List<OpenCashDay>> openCashDays(
-    String distributorId, {
-    int days = 14,
-  });
+  Future<List<OpenCashDay>> openCashDays(String distributorId, {int days = 14});
 
   // --- Catalogue and zone management --------------------------------------
 
@@ -235,11 +232,7 @@ abstract class DistributorGateway {
 
   Future<Rider> setRiderApproval(String id, RiderApproval approval);
 
-  Future<Order> assignRider(
-    Order order,
-    Rider rider, {
-    bool? isTracked,
-  });
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked});
 
   /// Moves the order one step forward.
   Future<Order> advanceOrder(Order order);
@@ -267,12 +260,25 @@ abstract class DistributorGateway {
 
   Future<Distributor> setCommission(String id, double rate);
 
+  /// Paid placement: marks [id] as featured on Home, with an optional sponsor
+  /// line. Only the platform console may call this; the database pins both
+  /// fields for owner updates.
+  Future<Distributor> setFeatured(
+    String id, {
+    required bool featured,
+    String? tagline,
+  });
+
+  /// The depot owner's sign-in email per distributor id, for the platform
+  /// console's details sheet. Empty when the lookup is unavailable.
+  Future<Map<String, String>> ownerEmails();
+
   Future<List<PlatformAnalyticsRow>> analytics();
 }
 
 class SupabaseDistributorGateway implements DistributorGateway {
   SupabaseDistributorGateway({SupabaseClient? client})
-      : _client = client ?? Supabase.instance.client;
+    : _client = client ?? Supabase.instance.client;
 
   final SupabaseClient _client;
 
@@ -380,8 +386,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
 
   Future<Map<String, dynamic>> _insertApplication(
     Map<String, dynamic> payload,
-  ) =>
-      _client.from('distributors').insert(payload).select().single();
+  ) => _client.from('distributors').insert(payload).select().single();
 
   /// True when PostgREST refused `latitude`/`longitude` because this database
   /// has not run the depot-pin migration yet.
@@ -566,9 +571,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
             CashHandover.fromJson(Map<String, dynamic>.from(row)),
         ],
         distributorId: distributorId,
-        depotNames: {
-          if (depot != null) distributorId: depot.businessName,
-        },
+        depotNames: {if (depot != null) distributorId: depot.businessName},
       );
     } catch (error) {
       _fail(error);
@@ -617,10 +620,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
     try {
       final result = await _client.rpc(
         'open_cash_days',
-        params: {
-          'p_distributor_id': distributorId,
-          'p_days': days,
-        },
+        params: {'p_distributor_id': distributorId, 'p_days': days},
       );
       if (result is! List) return const [];
       return [
@@ -685,11 +685,11 @@ class SupabaseDistributorGateway implements DistributorGateway {
       final row = id == null
           ? await _client.from('gas_products').insert(payload).select().single()
           : await _client
-              .from('gas_products')
-              .update(payload)
-              .eq('id', id)
-              .select()
-              .single();
+                .from('gas_products')
+                .update(payload)
+                .eq('id', id)
+                .select()
+                .single();
       return gasProductFromRow(row);
     } catch (error) {
       _fail(error);
@@ -736,17 +736,16 @@ class SupabaseDistributorGateway implements DistributorGateway {
       final row = id == null
           ? await _client.from('shop_items').insert(payload).select().single()
           : await _client
-              .from('shop_items')
-              .update(payload)
-              .eq('id', id)
-              .select()
-              .single();
+                .from('shop_items')
+                .update(payload)
+                .eq('id', id)
+                .select()
+                .single();
       return ShopItem.fromJson(row);
     } on PostgrestException catch (error) {
       // A build that reaches production before the gallery migration still
       // saves the hero photo rather than failing the whole item.
-      if (payload.containsKey('image_urls') &&
-          _missingGalleryColumn(error)) {
+      if (payload.containsKey('image_urls') && _missingGalleryColumn(error)) {
         try {
           final row = await _writeShopItem(
             id,
@@ -770,11 +769,11 @@ class SupabaseDistributorGateway implements DistributorGateway {
     final row = id == null
         ? await _client.from('shop_items').insert(payload).select().single()
         : await _client
-            .from('shop_items')
-            .update(payload)
-            .eq('id', id)
-            .select()
-            .single();
+              .from('shop_items')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single();
     return row;
   }
 
@@ -870,7 +869,8 @@ class SupabaseDistributorGateway implements DistributorGateway {
     }
     final storage = _client.storage.from(kDepotImagesBucket);
     final contentType = shopImageContentType(bytes);
-    final path = '$folder/${DateTime.now().millisecondsSinceEpoch}-depot.'
+    final path =
+        '$folder/${DateTime.now().millisecondsSinceEpoch}-depot.'
         '${shopImageExtension(contentType)}';
     try {
       await storage.uploadBinary(
@@ -934,13 +934,17 @@ class SupabaseDistributorGateway implements DistributorGateway {
     };
     try {
       final row = id == null
-          ? await _client.from('delivery_zones').insert(payload).select().single()
+          ? await _client
+                .from('delivery_zones')
+                .insert(payload)
+                .select()
+                .single()
           : await _client
-              .from('delivery_zones')
-              .update(payload)
-              .eq('id', id)
-              .select()
-              .single();
+                .from('delivery_zones')
+                .update(payload)
+                .eq('id', id)
+                .select()
+                .single();
       return deliveryZoneFromRow(row);
     } catch (error) {
       _fail(error);
@@ -994,11 +998,11 @@ class SupabaseDistributorGateway implements DistributorGateway {
       final row = id == null
           ? await _client.from('riders').insert(payload).select().single()
           : await _client
-              .from('riders')
-              .update(payload)
-              .eq('id', id)
-              .select()
-              .single();
+                .from('riders')
+                .update(payload)
+                .eq('id', id)
+                .select()
+                .single();
       return riderFromRow(row);
     } catch (error) {
       _fail(error);
@@ -1024,11 +1028,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
   }
 
   @override
-  Future<Order> assignRider(
-    Order order,
-    Rider rider, {
-    bool? isTracked,
-  }) async {
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked}) async {
     try {
       final row = await _client
           .from('orders')
@@ -1065,11 +1065,8 @@ class SupabaseDistributorGateway implements DistributorGateway {
   }
 
   @override
-  Future<Order> acceptOrder(Order order) => _answerOrder(
-        'accept_depot_order',
-        {'p_order_id': order.id},
-        order,
-      );
+  Future<Order> acceptOrder(Order order) =>
+      _answerOrder('accept_depot_order', {'p_order_id': order.id}, order);
 
   @override
   Future<Order> declineOrder(
@@ -1078,15 +1075,11 @@ class SupabaseDistributorGateway implements DistributorGateway {
     String note = '',
   }) {
     final written = note.trim();
-    return _answerOrder(
-      'decline_depot_order',
-      {
-        'p_order_id': order.id,
-        'p_code': reason.code,
-        'p_note': written.isEmpty ? null : written,
-      },
-      order,
-    );
+    return _answerOrder('decline_depot_order', {
+      'p_order_id': order.id,
+      'p_code': reason.code,
+      'p_note': written.isEmpty ? null : written,
+    }, order);
   }
 
   /// Answers an incoming order through the atomic RPC, then re-reads the row so
@@ -1149,10 +1142,7 @@ class SupabaseDistributorGateway implements DistributorGateway {
   }
 
   @override
-  Future<Distributor> setApproval(
-    String id,
-    DistributorApproval status,
-  ) =>
+  Future<Distributor> setApproval(String id, DistributorApproval status) =>
       _writeDistributor(id, {'approval_status': status.id});
 
   @override
@@ -1161,6 +1151,42 @@ class SupabaseDistributorGateway implements DistributorGateway {
       throw const DistributorException(DistributorFailure.invalid);
     }
     return _writeDistributor(id, {'commission_rate': rate});
+  }
+
+  @override
+  Future<Distributor> setFeatured(
+    String id, {
+    required bool featured,
+    String? tagline,
+  }) {
+    final trimmed = tagline?.trim() ?? '';
+    return _writeDistributor(id, {
+      'is_featured': featured,
+      'featured_tagline': trimmed.isEmpty ? null : trimmed,
+    });
+  }
+
+  @override
+  Future<Map<String, String>> ownerEmails() async {
+    try {
+      final result = await _client.rpc('admin_distributor_owner_emails');
+      if (result is! List) return const {};
+      final emails = <String, String>{};
+      for (final row in result) {
+        if (row is! Map) continue;
+        final id = row['distributor_id'];
+        final email = row['email'];
+        if (id is String && email is String && email.isNotEmpty) {
+          emails[id] = email;
+        }
+      }
+      return emails;
+    } catch (error) {
+      // A database without the helper still opens the details sheet, without
+      // the owner's email.
+      debugPrint('GazDirect: owner emails unavailable ($error)');
+      return const {};
+    }
   }
 
   @override
@@ -1179,18 +1205,20 @@ class SupabaseDistributorGateway implements DistributorGateway {
   }
 
   static String _brandAccent(String brand) => switch (brand.toLowerCase()) {
-        'total' => '#E23A2E',
-        'sctm' => '#B0202F',
-        'bocom' => '#12A150',
-        _ => '#1C6DD0',
-      };
+    'total' => '#E23A2E',
+    'sctm' => '#B0202F',
+    'bocom' => '#12A150',
+    _ => '#1C6DD0',
+  };
 
   static Never _fail(Object error) {
     if (error is DistributorException) throw error;
     if (error is PostgrestException) {
       switch (error.code) {
         case '23505':
-          throw const DistributorException(DistributorFailure.alreadyRegistered);
+          throw const DistributorException(
+            DistributorFailure.alreadyRegistered,
+          );
         case '42501':
           throw const DistributorException(DistributorFailure.forbidden);
         case '22000':
@@ -1208,9 +1236,8 @@ class SupabaseDistributorGateway implements DistributorGateway {
 class UnavailableDistributorGateway implements DistributorGateway {
   const UnavailableDistributorGateway();
 
-  Never _offline() => throw const DistributorException(
-        DistributorFailure.unavailable,
-      );
+  Never _offline() =>
+      throw const DistributorException(DistributorFailure.unavailable);
 
   @override
   Future<List<Distributor>> approved({String? city}) async => _offline();
@@ -1235,8 +1262,7 @@ class UnavailableDistributorGateway implements DistributorGateway {
     required List<String> brandsCarried,
     double? latitude,
     double? longitude,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<Distributor> setOpen(String id, bool isOpen) async => _offline();
@@ -1263,16 +1289,14 @@ class UnavailableDistributorGateway implements DistributorGateway {
   Future<CashReconciliation> cashDay(
     String distributorId, {
     DateTime? day,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<void> adjustCashHandover({
     required String handoverId,
     required int amountFcfa,
     required String reason,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<GasProduct> saveProduct({
@@ -1283,8 +1307,7 @@ class UnavailableDistributorGateway implements DistributorGateway {
     required int priceFcfa,
     required bool isAvailable,
     int sortOrder = 100,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<ShopItem> saveShopItem({
@@ -1299,38 +1322,33 @@ class UnavailableDistributorGateway implements DistributorGateway {
     String? imageUrl,
     List<String>? imageUrls,
     int sortOrder = 0,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<String> uploadShopImage({
     required String distributorId,
     required Uint8List bytes,
     String fileName = '',
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<void> deleteShopImage({
     required String distributorId,
     required String imageUrl,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<String> uploadDepotPhoto({
     required String distributorId,
     required Uint8List bytes,
     String fileName = '',
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<void> deleteDepotPhoto({
     required String distributorId,
     required String imageUrl,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<Distributor> setLogo(String id, String? url) async => _offline();
@@ -1342,8 +1360,7 @@ class UnavailableDistributorGateway implements DistributorGateway {
     required String city,
     required String neighborhood,
     required int feeFcfa,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<void> deleteZone(String id) async => _offline();
@@ -1352,8 +1369,7 @@ class UnavailableDistributorGateway implements DistributorGateway {
   Future<List<OpenCashDay>> openCashDays(
     String distributorId, {
     int days = 14,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<Rider> saveRider({
@@ -1368,8 +1384,7 @@ class UnavailableDistributorGateway implements DistributorGateway {
     bool usesApp = true,
     bool isOnline = false,
     RiderApproval approvalStatus = RiderApproval.approved,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<Rider> setRiderApproval(String id, RiderApproval approval) async =>
@@ -1380,8 +1395,7 @@ class UnavailableDistributorGateway implements DistributorGateway {
     Order order,
     Rider rider, {
     bool? isTracked,
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<Order> advanceOrder(Order order) async => _offline();
@@ -1397,8 +1411,7 @@ class UnavailableDistributorGateway implements DistributorGateway {
     Order order, {
     required DepotDeclineReason reason,
     String note = '',
-  }) async =>
-      _offline();
+  }) async => _offline();
 
   @override
   Future<List<Distributor>> all() async => _offline();
@@ -1407,11 +1420,20 @@ class UnavailableDistributorGateway implements DistributorGateway {
   Future<Distributor> setApproval(
     String id,
     DistributorApproval status,
-  ) async =>
-      _offline();
+  ) async => _offline();
 
   @override
   Future<Distributor> setCommission(String id, double rate) async => _offline();
+
+  @override
+  Future<Distributor> setFeatured(
+    String id, {
+    required bool featured,
+    String? tagline,
+  }) async => _offline();
+
+  @override
+  Future<Map<String, String>> ownerEmails() async => const {};
 
   @override
   Future<List<PlatformAnalyticsRow>> analytics() async => _offline();
@@ -1436,32 +1458,33 @@ class MockDistributorGateway implements DistributorGateway {
     List<DeliveryZone>? zones,
     List<Rider>? riders,
     List<CashHandover>? handovers,
+    Map<String, String>? ownerEmailsByDepot,
     this.ownerDistributorId = 'dep-buea',
     this.isPlatformAdmin = true,
     this.earningsSummary,
-  })  :
-        _orders = List.of(orders ?? const <Order>[]),
-        _handovers = List.of(handovers ?? const <CashHandover>[]),
-        _distributors = List.of(distributors ?? demoDistributors()),
-        _products = List.of(
-          products ??
-              [
-                for (final depot in demoDistributors()) ...demoProductsFor(depot),
-              ],
-        ),
-        _shopItems = List.of(
-          shopItems ??
-              [
-                for (final depot in demoDistributors()) ...demoShopItemsFor(depot),
-              ],
-        ),
-        _zones = List.of(
-          zones ??
-              [
-                for (final depot in demoDistributors()) ...demoZonesFor(depot),
-              ],
-        ),
-        _riders = List.of(riders ?? const <Rider>[]);
+  }) : _ownerEmails = Map.of(ownerEmailsByDepot ?? const {}),
+       _orders = List.of(orders ?? const <Order>[]),
+       _handovers = List.of(handovers ?? const <CashHandover>[]),
+       _distributors = List.of(distributors ?? demoDistributors()),
+       _products = List.of(
+         products ??
+             [
+               for (final depot in demoDistributors())
+                 ...demoProductsFor(depot),
+             ],
+       ),
+       _shopItems = List.of(
+         shopItems ??
+             [
+               for (final depot in demoDistributors())
+                 ...demoShopItemsFor(depot),
+             ],
+       ),
+       _zones = List.of(
+         zones ??
+             [for (final depot in demoDistributors()) ...demoZonesFor(depot)],
+       ),
+       _riders = List.of(riders ?? const <Rider>[]);
 
   /// The depot this session's owner runs, if any (mirrors the DB helper).
   String? ownerDistributorId;
@@ -1474,6 +1497,7 @@ class MockDistributorGateway implements DistributorGateway {
   final List<ShopItem> _shopItems;
   final List<DeliveryZone> _zones;
   final List<Rider> _riders;
+  final Map<String, String> _ownerEmails;
   int _seq = 1;
 
   /// Public photo URLs the mock handed out, in upload order.
@@ -1522,21 +1546,31 @@ class MockDistributorGateway implements DistributorGateway {
 
   @override
   Future<List<Distributor>> approved({String? city}) async => [
-        for (final depot in _distributors)
-          if (depot.isApproved && (city == null || depot.city == city)) depot,
-      ];
+    for (final depot in _distributors)
+      if (depot.isApproved && (city == null || depot.city == city)) depot,
+  ];
 
   @override
   Future<List<DepotListing>> listings({String? city}) async => [
-        for (final depot in _distributors)
-          if (depot.isApproved && (city == null || depot.city == city))
-            DepotListing(
+    for (final depot in _distributors)
+      if (depot.isApproved && (city == null || depot.city == city))
+                    DepotListing(
               depot: depot,
               fromPriceFcfa: _cheapestRefill(depot.id),
               deliveryFeeFcfa: _cheapestFee(depot.id),
-              points: _zonePoints(depot.id),
+              // The pinned spot is the depot itself, so it ranks before the
+              // zones it serves, exactly like the Supabase listing.
+              points: [
+                if (depot.hasPin &&
+                    (depot.latitude != 0 || depot.longitude != 0))
+                  (
+                    latitude: depot.latitude!,
+                    longitude: depot.longitude!,
+                  ),
+                ..._zonePoints(depot.id),
+              ],
             ),
-      ];
+  ];
 
   int? _cheapestRefill(String distributorId) {
     int? cheapest;
@@ -1561,11 +1595,11 @@ class MockDistributorGateway implements DistributorGateway {
   }
 
   List<DepotPoint> _zonePoints(String distributorId) => [
-        for (final zone in _zones)
-          if (zone.distributorId == distributorId &&
-              (zone.latitude != 0 || zone.longitude != 0))
-            (latitude: zone.latitude, longitude: zone.longitude),
-      ];
+    for (final zone in _zones)
+      if (zone.distributorId == distributorId &&
+          (zone.latitude != 0 || zone.longitude != 0))
+        (latitude: zone.latitude, longitude: zone.longitude),
+  ];
 
   @override
   Future<Distributor?> mine() async {
@@ -1658,21 +1692,21 @@ class MockDistributorGateway implements DistributorGateway {
 
   @override
   Future<List<GasProduct>> products(String distributorId) async => [
-        for (final product in _products)
-          if (product.distributorId == distributorId) product,
-      ];
+    for (final product in _products)
+      if (product.distributorId == distributorId) product,
+  ];
 
   @override
   Future<List<ShopItem>> shopItems(String distributorId) async => [
-        for (final item in _shopItems)
-          if (item.distributorId == distributorId) item,
-      ];
+    for (final item in _shopItems)
+      if (item.distributorId == distributorId) item,
+  ];
 
   @override
   Future<List<DeliveryZone>> zones(String distributorId) async => [
-        for (final zone in _zones)
-          if (zone.distributorId == distributorId) zone,
-      ];
+    for (final zone in _zones)
+      if (zone.distributorId == distributorId) zone,
+  ];
 
   @override
   Future<List<Rider>> riders(String distributorId) async {
@@ -1707,8 +1741,9 @@ class MockDistributorGateway implements DistributorGateway {
       todayCommissionFcfa: (gmv * depot.commissionRate).round(),
       weekCommissionFcfa: (gmv * depot.commissionRate).round(),
       pendingOrders: _orders
-          .where((order) =>
-              order.distributorId == depot.id && order.status.isActive)
+          .where(
+            (order) => order.distributorId == depot.id && order.status.isActive,
+          )
           .length,
     );
   }
@@ -1719,9 +1754,7 @@ class MockDistributorGateway implements DistributorGateway {
     DateTime? day,
   }) async {
     final depot = _requireOwn(distributorId);
-    final target = day == null
-        ? businessDayOf(DateTime.now())
-        : cashDayOf(day);
+    final target = day == null ? businessDayOf(DateTime.now()) : cashDayOf(day);
     return CashReconciliation.forDay(
       day: target,
       riders: _riders,
@@ -1764,8 +1797,11 @@ class MockDistributorGateway implements DistributorGateway {
       if (rider.id == current.riderId) depotId = rider.distributorId;
     }
     final depot = _requireOwn(depotId);
-    final corrected =
-        current.corrected(amountFcfa, reason, by: depot.businessName);
+    final corrected = current.corrected(
+      amountFcfa,
+      reason,
+      by: depot.businessName,
+    );
     if (corrected == null) {
       throw const DistributorException(DistributorFailure.invalid);
     }
@@ -1786,8 +1822,9 @@ class MockDistributorGateway implements DistributorGateway {
     if (brand.trim().isEmpty || sizeKg <= 0 || priceFcfa <= 0) {
       throw const DistributorException(DistributorFailure.invalid);
     }
-    final index =
-        id == null ? -1 : _products.indexWhere((product) => product.id == id);
+    final index = id == null
+        ? -1
+        : _products.indexWhere((product) => product.id == id);
     if (id != null && index < 0) {
       throw const DistributorException(DistributorFailure.forbidden);
     }
@@ -1827,8 +1864,9 @@ class MockDistributorGateway implements DistributorGateway {
     if (nameEn.trim().isEmpty || nameFr.trim().isEmpty || priceFcfa <= 0) {
       throw const DistributorException(DistributorFailure.invalid);
     }
-    final index =
-        id == null ? -1 : _shopItems.indexWhere((item) => item.id == id);
+    final index = id == null
+        ? -1
+        : _shopItems.indexWhere((item) => item.id == id);
     if (id != null && index < 0) {
       throw const DistributorException(DistributorFailure.forbidden);
     }
@@ -1877,7 +1915,8 @@ class MockDistributorGateway implements DistributorGateway {
       throw const DistributorException(DistributorFailure.unavailable);
     }
     final extension = shopImageExtension(shopImageContentType(bytes));
-    final url = 'https://mock.supabase.co/storage/v1/object/public/'
+    final url =
+        'https://mock.supabase.co/storage/v1/object/public/'
         '$kShopImagesBucket/${depot.id}/${_seq++}-shop-item.$extension';
     uploadedShopImages.add(url);
     return url;
@@ -1910,7 +1949,8 @@ class MockDistributorGateway implements DistributorGateway {
       throw const DistributorException(DistributorFailure.invalid);
     }
     final extension = shopImageExtension(shopImageContentType(bytes));
-    final url = 'https://mock.supabase.co/storage/v1/object/public/'
+    final url =
+        'https://mock.supabase.co/storage/v1/object/public/'
         '$kDepotImagesBucket/${depot.id}/${_seq++}-depot.$extension';
     uploadedDepotPhotos.add(url);
     return url;
@@ -1954,8 +1994,7 @@ class MockDistributorGateway implements DistributorGateway {
     if (neighborhood.trim().isEmpty || feeFcfa < 0) {
       throw const DistributorException(DistributorFailure.invalid);
     }
-    final index =
-        id == null ? -1 : _zones.indexWhere((zone) => zone.id == id);
+    final index = id == null ? -1 : _zones.indexWhere((zone) => zone.id == id);
     if (id != null && index < 0) {
       throw const DistributorException(DistributorFailure.forbidden);
     }
@@ -2008,8 +2047,9 @@ class MockDistributorGateway implements DistributorGateway {
         plate.trim().isEmpty) {
       throw const DistributorException(DistributorFailure.invalid);
     }
-    final index =
-        id == null ? -1 : _riders.indexWhere((rider) => rider.id == id);
+    final index = id == null
+        ? -1
+        : _riders.indexWhere((rider) => rider.id == id);
     if (id != null && index < 0) {
       throw const DistributorException(DistributorFailure.forbidden);
     }
@@ -2051,11 +2091,7 @@ class MockDistributorGateway implements DistributorGateway {
   }
 
   @override
-  Future<Order> assignRider(
-    Order order,
-    Rider rider, {
-    bool? isTracked,
-  }) async {
+  Future<Order> assignRider(Order order, Rider rider, {bool? isTracked}) async {
     if (rider.distributorId != order.distributorId) {
       throw const DistributorException(DistributorFailure.rejected);
     }
@@ -2076,15 +2112,18 @@ class MockDistributorGateway implements DistributorGateway {
     if (next == null) {
       throw const DistributorException(DistributorFailure.rejected);
     }
-    return _replace(order.copyWith(
-      status: next,
-      rawStatus: next.id,
-      deliveredAt: next == OrderStatus.delivered ? DateTime.now() : null,
-      paymentStatus: next == OrderStatus.delivered &&
-              order.paymentMethod == PaymentMethod.cashOnDelivery
-          ? PaymentStatus.paid
-          : null,
-    ));
+    return _replace(
+      order.copyWith(
+        status: next,
+        rawStatus: next.id,
+        deliveredAt: next == OrderStatus.delivered ? DateTime.now() : null,
+        paymentStatus:
+            next == OrderStatus.delivered &&
+                order.paymentMethod == PaymentMethod.cashOnDelivery
+            ? PaymentStatus.paid
+            : null,
+      ),
+    );
   }
 
   @override
@@ -2092,9 +2131,11 @@ class MockDistributorGateway implements DistributorGateway {
     // Walks the remaining journey steps, so an order taken straight from the
     // queue lands delivered exactly like the ops console closes it.
     var next = order;
-    for (var step = 0;
-        step < OrderStatus.journey.length && next.status.isActive;
-        step++) {
+    for (
+      var step = 0;
+      step < OrderStatus.journey.length && next.status.isActive;
+      step++
+    ) {
       next = await advanceOrder(next);
     }
     return next;
@@ -2106,10 +2147,9 @@ class MockDistributorGateway implements DistributorGateway {
     if (!order.awaitingDepot) {
       throw const DistributorException(DistributorFailure.rejected);
     }
-    return _replace(order.copyWith(
-      status: OrderStatus.confirmed,
-      rawStatus: 'confirmed',
-    ));
+    return _replace(
+      order.copyWith(status: OrderStatus.confirmed, rawStatus: 'confirmed'),
+    );
   }
 
   @override
@@ -2126,13 +2166,15 @@ class MockDistributorGateway implements DistributorGateway {
         (reason == DepotDeclineReason.other && written.length < 4)) {
       throw const DistributorException(DistributorFailure.rejected);
     }
-    return _replace(order.copyWith(
-      status: OrderStatus.cancelled,
-      rawStatus: 'cancelled',
-      declineCode: reason.code,
-      declineNote: written,
-      declinedAt: DateTime.now(),
-    ));
+    return _replace(
+      order.copyWith(
+        status: OrderStatus.cancelled,
+        rawStatus: 'cancelled',
+        declineCode: reason.code,
+        declineNote: written,
+        declinedAt: DateTime.now(),
+      ),
+    );
   }
 
   Order _replace(Order order) {
@@ -2149,10 +2191,7 @@ class MockDistributorGateway implements DistributorGateway {
   Future<List<Distributor>> all() async => List.of(_distributors);
 
   @override
-  Future<Distributor> setApproval(
-    String id,
-    DistributorApproval status,
-  ) async {
+  Future<Distributor> setApproval(String id, DistributorApproval status) async {
     if (!isPlatformAdmin) {
       throw const DistributorException(DistributorFailure.forbidden);
     }
@@ -2172,6 +2211,30 @@ class MockDistributorGateway implements DistributorGateway {
     return _find(id)!;
   }
 
+  @override
+  Future<Distributor> setFeatured(
+    String id, {
+    required bool featured,
+    String? tagline,
+  }) async {
+    if (!isPlatformAdmin) {
+      throw const DistributorException(DistributorFailure.forbidden);
+    }
+    final trimmed = tagline?.trim() ?? '';
+    _replaceAny(
+      id,
+      (depot) => depot.copyWith(
+        isFeatured: featured,
+        featuredTagline: trimmed,
+        clearFeaturedTagline: trimmed.isEmpty,
+      ),
+    );
+    return _find(id)!;
+  }
+
+  @override
+  Future<Map<String, String>> ownerEmails() async => Map.of(_ownerEmails);
+
   void _replaceAny(String id, Distributor Function(Distributor) change) {
     final index = _distributors.indexWhere((depot) => depot.id == id);
     if (index < 0) {
@@ -2190,22 +2253,29 @@ class MockDistributorGateway implements DistributorGateway {
           distributorId: depot.id,
           businessName: depot.businessName,
           ordersCount: _orders
-              .where((order) =>
-                  order.distributorId == depot.id &&
-                  order.status != OrderStatus.cancelled)
+              .where(
+                (order) =>
+                    order.distributorId == depot.id &&
+                    order.status != OrderStatus.cancelled,
+              )
               .length,
           gmvFcfa: _orders
-              .where((order) =>
-                  order.distributorId == depot.id &&
-                  order.status != OrderStatus.cancelled)
+              .where(
+                (order) =>
+                    order.distributorId == depot.id &&
+                    order.status != OrderStatus.cancelled,
+              )
               .fold(0, (sum, order) => sum + order.totalFcfa),
-          commissionFcfa: (_orders
-                      .where((order) =>
-                          order.distributorId == depot.id &&
-                          order.status == OrderStatus.delivered)
-                      .fold(0, (sum, order) => sum + order.totalFcfa) *
-                  depot.commissionRate)
-              .round(),
+          commissionFcfa:
+              (_orders
+                          .where(
+                            (order) =>
+                                order.distributorId == depot.id &&
+                                order.status == OrderStatus.delivered,
+                          )
+                          .fold(0, (sum, order) => sum + order.totalFcfa) *
+                      depot.commissionRate)
+                  .round(),
         ),
     ];
     final cities = <String, List<PlatformAnalyticsRow>>{};
@@ -2219,8 +2289,10 @@ class MockDistributorGateway implements DistributorGateway {
           city: entry.key,
           ordersCount: entry.value.fold(0, (sum, row) => sum + row.ordersCount),
           gmvFcfa: entry.value.fold(0, (sum, row) => sum + row.gmvFcfa),
-          commissionFcfa:
-              entry.value.fold(0, (sum, row) => sum + row.commissionFcfa),
+          commissionFcfa: entry.value.fold(
+            0,
+            (sum, row) => sum + row.commissionFcfa,
+          ),
         ),
     ];
     final platform = PlatformAnalyticsRow(
@@ -2236,116 +2308,116 @@ class MockDistributorGateway implements DistributorGateway {
 
 /// The four seeded depots the demo marketplace and tests share.
 List<Distributor> demoDistributors() => const [
-      Distributor(
-        id: 'dep-buea',
-        ownerUserId: kMockOwnerId,
-        businessName: 'Molyko Gas Hub',
-        city: 'Buea',
-        neighborhood: 'Molyko',
-        depotAddress: 'Molyko, opposite the University gate',
-        phone: '+237677451821',
-        brandsCarried: ['Tradex', 'Total', 'SCTM', 'Bocom'],
-        approvalStatus: DistributorApproval.approved,
-        rating: 4.9,
-        ratingCount: 128,
-      ),
-      Distributor(
-        id: 'dep-limbe',
-        ownerUserId: 'mock-owner-limbe',
-        businessName: 'Limbe Coastal Gas',
-        city: 'Limbe',
-        neighborhood: 'Mile 4',
-        depotAddress: 'Mile 4, beside the market',
-        phone: '+237677451822',
-        brandsCarried: ['Tradex', 'Bocom'],
-        approvalStatus: DistributorApproval.approved,
-        rating: 4.6,
-        ratingCount: 74,
-      ),
-      Distributor(
-        id: 'dep-douala',
-        ownerUserId: 'mock-owner-douala',
-        businessName: 'Akwa Gas Point',
-        city: 'Douala',
-        neighborhood: 'Akwa',
-        depotAddress: 'Akwa, boulevard de la Liberté',
-        phone: '+237677451823',
-        brandsCarried: ['Tradex', 'Total'],
-        approvalStatus: DistributorApproval.approved,
-        rating: 4.5,
-        ratingCount: 51,
-      ),
-      Distributor(
-        id: 'dep-yaounde',
-        ownerUserId: 'mock-owner-yaounde',
-        businessName: 'Bastos Energy',
-        city: 'Yaoundé',
-        neighborhood: 'Bastos',
-        depotAddress: 'Bastos, near the Russian embassy',
-        phone: '+237677451824',
-        brandsCarried: ['Total', 'SCTM'],
-        approvalStatus: DistributorApproval.approved,
-        rating: 4.4,
-        ratingCount: 23,
-      ),
-    ];
+  Distributor(
+    id: 'dep-buea',
+    ownerUserId: kMockOwnerId,
+    businessName: 'Molyko Gas Hub',
+    city: 'Buea',
+    neighborhood: 'Molyko',
+    depotAddress: 'Molyko, opposite the University gate',
+    phone: '+237677451821',
+    brandsCarried: ['Tradex', 'Total', 'SCTM', 'Bocom'],
+    approvalStatus: DistributorApproval.approved,
+    rating: 4.9,
+    ratingCount: 128,
+  ),
+  Distributor(
+    id: 'dep-limbe',
+    ownerUserId: 'mock-owner-limbe',
+    businessName: 'Limbe Coastal Gas',
+    city: 'Limbe',
+    neighborhood: 'Mile 4',
+    depotAddress: 'Mile 4, beside the market',
+    phone: '+237677451822',
+    brandsCarried: ['Tradex', 'Bocom'],
+    approvalStatus: DistributorApproval.approved,
+    rating: 4.6,
+    ratingCount: 74,
+  ),
+  Distributor(
+    id: 'dep-douala',
+    ownerUserId: 'mock-owner-douala',
+    businessName: 'Akwa Gas Point',
+    city: 'Douala',
+    neighborhood: 'Akwa',
+    depotAddress: 'Akwa, boulevard de la Liberté',
+    phone: '+237677451823',
+    brandsCarried: ['Tradex', 'Total'],
+    approvalStatus: DistributorApproval.approved,
+    rating: 4.5,
+    ratingCount: 51,
+  ),
+  Distributor(
+    id: 'dep-yaounde',
+    ownerUserId: 'mock-owner-yaounde',
+    businessName: 'Bastos Energy',
+    city: 'Yaoundé',
+    neighborhood: 'Bastos',
+    depotAddress: 'Bastos, near the Russian embassy',
+    phone: '+237677451824',
+    brandsCarried: ['Total', 'SCTM'],
+    approvalStatus: DistributorApproval.approved,
+    rating: 4.4,
+    ratingCount: 23,
+  ),
+];
 
 List<GasProduct> demoProductsFor(Distributor depot) => [
-      for (final product in demoProducts)
-        GasProduct(
-          id: '${depot.id}-${product.id}',
-          brand: product.brand,
-          sizeKg: product.sizeKg,
-          priceFcfa: product.priceFcfa,
-          accentValue: product.accentValue,
-          cylinderValue: product.cylinderValue,
-          isAvailable: product.isAvailable,
-          distributorId: depot.id,
-        ),
-    ];
+  for (final product in demoProducts)
+    GasProduct(
+      id: '${depot.id}-${product.id}',
+      brand: product.brand,
+      sizeKg: product.sizeKg,
+      priceFcfa: product.priceFcfa,
+      accentValue: product.accentValue,
+      cylinderValue: product.cylinderValue,
+      isAvailable: product.isAvailable,
+      distributorId: depot.id,
+    ),
+];
 
 List<ShopItem> demoShopItemsFor(Distributor depot) => [
-      for (final item in demoShopItems)
-        ShopItem(
-          id: '${depot.id}-${item.id}',
-          nameEn: item.nameEn,
-          nameFr: item.nameFr,
-          category: item.category,
-          priceFcfa: item.priceFcfa,
-          stockQty: item.stockQty,
-          isAvailable: item.isAvailable,
-          sortOrder: item.sortOrder,
-          distributorId: depot.id,
-        ),
-    ];
+  for (final item in demoShopItems)
+    ShopItem(
+      id: '${depot.id}-${item.id}',
+      nameEn: item.nameEn,
+      nameFr: item.nameFr,
+      category: item.category,
+      priceFcfa: item.priceFcfa,
+      stockQty: item.stockQty,
+      isAvailable: item.isAvailable,
+      sortOrder: item.sortOrder,
+      distributorId: depot.id,
+    ),
+];
 
 /// Starter neighbourhoods per city, mirroring the seeded database zones.
 List<DeliveryZone> demoZonesFor(Distributor depot) {
   final neighborhoods = switch (depot.city) {
     'Limbe' => const [
-        ('Mile 4', 2500, 4.0230, 9.2078),
-        ('Down Beach', 3000, 4.0148, 9.2095),
-        ('Newtown', 2800, 4.0180, 9.1990),
-        ('Bota', 2200, 4.0290, 9.1830),
-      ],
+      ('Mile 4', 2500, 4.0230, 9.2078),
+      ('Down Beach', 3000, 4.0148, 9.2095),
+      ('Newtown', 2800, 4.0180, 9.1990),
+      ('Bota', 2200, 4.0290, 9.1830),
+    ],
     'Douala' => const [
-        ('Akwa', 1500, 4.0500, 9.7000),
-        ('Bonapriso', 1800, 4.0300, 9.6900),
-        ('Bonamoussadi', 2000, 4.0900, 9.7400),
-        ('Makepe', 1800, 4.0700, 9.7600),
-      ],
+      ('Akwa', 1500, 4.0500, 9.7000),
+      ('Bonapriso', 1800, 4.0300, 9.6900),
+      ('Bonamoussadi', 2000, 4.0900, 9.7400),
+      ('Makepe', 1800, 4.0700, 9.7600),
+    ],
     'Yaoundé' => const [
-        ('Bastos', 1500, 3.8900, 11.5100),
-        ('Biyem-Assi', 1800, 3.8300, 11.4900),
-        ('Mvan', 2000, 3.8200, 11.5300),
-        ('Odza', 2500, 3.8000, 11.5200),
-      ],
+      ('Bastos', 1500, 3.8900, 11.5100),
+      ('Biyem-Assi', 1800, 3.8300, 11.4900),
+      ('Mvan', 2000, 3.8200, 11.5300),
+      ('Odza', 2500, 3.8000, 11.5200),
+    ],
     _ => const [
-        ('Molyko', 800, 4.1480, 9.2930),
-        ('Great Soppo', 1200, 4.1660, 9.2750),
-        ('Mile 17', 1500, 4.1330, 9.2900),
-        ('Bokwango', 1000, 4.1465, 9.2570),
-      ],
+      ('Molyko', 800, 4.1480, 9.2930),
+      ('Great Soppo', 1200, 4.1660, 9.2750),
+      ('Mile 17', 1500, 4.1330, 9.2900),
+      ('Bokwango', 1000, 4.1465, 9.2570),
+    ],
   };
   return [
     for (final (name, fee, lat, lng) in neighborhoods)
