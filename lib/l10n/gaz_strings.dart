@@ -1,6 +1,7 @@
 import '../models/location.dart';
 import '../models/order.dart';
 import '../models/order_alert.dart';
+import '../models/order_decline.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
 import '../models/shop_item.dart';
@@ -429,12 +430,76 @@ class GazStrings {
             'Order ${alert.code} was cancelled.',
             'Commande ${alert.code} annulée.',
           ),
+        OrderAlertKind.declined => _s(
+            'The depot declined order ${alert.code}. Order from another depot.',
+            'Le dépôt a refusé la commande ${alert.code}. Commandez dans un autre dépôt.',
+          ),
         OrderAlertKind.assigned => _s(
             'Delivery ${alert.code} is assigned to you.',
             'Livraison ${alert.code} qui vous est attribuée.',
           ),
       };
   String get orderAlertView => _s('View', 'Voir');
+
+  // Depot answer -----------------------------------------------------------
+  String get awaitingDepot => _s(
+        'Waiting for the depot to accept',
+        'En attente du dépôt',
+      );
+  String get acceptedByDepot =>
+      _s('Accepted by the depot', 'Acceptée par le dépôt');
+  String get awaitingDepotShort => _s('Awaiting depot', 'En attente');
+  String get acceptedByDepotShort => _s('Accepted', 'Acceptée');
+  String get declinedByDepot => _s('Declined by the depot', 'Refusée par le dépôt');
+  String get depotDeclinedTitle => _s(
+        'The depot declined this order',
+        'Le dépôt a refusé cette commande',
+      );
+  String get depotDeclinedBody => _s(
+        'Nothing will be delivered for it, so nothing was charged. Order from another depot in your city — it only takes a minute.',
+        'Aucune livraison ne sera faite, rien ne vous sera facturé. Commandez dans un autre dépôt de votre ville — cela ne prend qu’une minute.',
+      );
+  String get orderFromAnotherDepot => _s(
+        'Order from another depot',
+        'Commander dans un autre dépôt',
+      );
+  String get declineReason => _s('Reason', 'Motif');
+  String get declineReasonUnknown =>
+      _s('No reason given', 'Aucun motif indiqué');
+
+  /// The depot's reason in the customer's language; `other` keeps its note.
+  String declineReasonText(String code, String note) {
+    final written = note.trim();
+    return switch (DepotDeclineReason.fromCode(code)) {
+      DepotDeclineReason.outOfStock => _s(
+          'Out of that cylinder brand/size',
+          'Marque ou format de bouteille épuisé',
+        ),
+      DepotDeclineReason.closingSoon =>
+        _s('The depot was closing', 'Le dépôt fermait'),
+      DepotDeclineReason.noRider =>
+        _s('No rider available', 'Aucun livreur disponible'),
+      DepotDeclineReason.other || null =>
+        written.isEmpty ? declineReasonUnknown : written,
+    };
+  }
+
+  /// The state to show above an order: the depot's answer wins over the folded
+  /// journey status, so "waiting" never reads as "confirmed".
+  String orderStateLabel(Order order) {
+    if (order.depotDeclined) return declinedByDepot;
+    if (order.awaitingDepot) return awaitingDepot;
+    if (order.rawStatus == 'confirmed') return acceptedByDepot;
+    return statusLabel(order.status);
+  }
+
+  /// The same answer in the short form an order card's chip has room for.
+  String orderChipLabel(Order order) {
+    if (order.depotDeclined) return declinedByDepot;
+    if (order.awaitingDepot) return awaitingDepotShort;
+    if (order.rawStatus == 'confirmed') return acceptedByDepotShort;
+    return statusLabel(order.status);
+  }
 
   // Shop / accessories ----------------------------------------------------
   String get shopTitle => _s('Shop & Extras', 'Boutique & extras');

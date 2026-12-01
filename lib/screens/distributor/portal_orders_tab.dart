@@ -10,6 +10,7 @@ import '../../models/rider.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/format.dart';
+import '../../widgets/depot_decline_sheet.dart';
 import '../../widgets/market_ui.dart';
 
 /// Live orders for the depot: assign one of its riders and move the delivery
@@ -161,6 +162,44 @@ class _PortalOrdersTabState extends State<PortalOrdersTab> {
     }
   }
 
+  /// Answers an incoming order: acceptance moves it to `confirmed`, which is
+  /// what the customer reads as "accepted by the depot".
+  Future<void> _accept(Order order) async {
+    final strings = MarketStrings(GazScope.of(context).language);
+    setState(() => _busyOrderId = order.id);
+    try {
+      await GazScope.of(context).distributorApi.acceptOrder(order);
+      _toast(strings.orderAccepted);
+      await _load();
+    } catch (_) {
+      _toast(strings.acceptFailed);
+    } finally {
+      if (mounted) setState(() => _busyOrderId = null);
+    }
+  }
+
+  /// Turns the order down with a reason the customer will read; the order is
+  /// cancelled and its reserved extras go back on the shelf.
+  Future<void> _decline(Order order) async {
+    final strings = MarketStrings(GazScope.of(context).language);
+    final choice = await showDepotDeclineSheet(context);
+    if (choice == null || !mounted) return;
+    setState(() => _busyOrderId = order.id);
+    try {
+      await GazScope.of(context).distributorApi.declineOrder(
+            order,
+            reason: choice.reason,
+            note: choice.note,
+          );
+      _toast(strings.orderDeclined);
+      await _load();
+    } catch (_) {
+      _toast(strings.declineFailed);
+    } finally {
+      if (mounted) setState(() => _busyOrderId = null);
+    }
+  }
+
   Future<void> _advance(Order order) async {
     final strings = MarketStrings(GazScope.of(context).language);
     setState(() => _busyOrderId = order.id);
@@ -252,8 +291,12 @@ class _PortalOrdersTabState extends State<PortalOrdersTab> {
                 order: order,
                 strings: strings,
                 busy: _busyOrderId == order.id,
+                onAccept: order.awaitingDepot ? () => _accept(order) : null,
+                onDecline: order.awaitingDepot ? () => _decline(order) : null,
                 onAssign: () => _assign(order),
-                onAdvance: () => _advance(order),
+                // An unanswered order advances by Accept, never by skipping
+                // the customer's answer.
+                onAdvance: order.awaitingDepot ? null : () => _advance(order),
               ),
             ),
           if (past.isNotEmpty) ...[
@@ -266,6 +309,8 @@ class _PortalOrdersTabState extends State<PortalOrdersTab> {
                   order: order,
                   strings: strings,
                   busy: false,
+                  onAccept: null,
+                  onDecline: null,
                   onAssign: null,
                   onAdvance: null,
                 ),
@@ -284,6 +329,8 @@ class _OrderCard extends StatelessWidget {
     required this.busy,
     required this.onAssign,
     required this.onAdvance,
+    this.onAccept,
+    this.onDecline,
   });
 
   final Order order;
@@ -291,6 +338,8 @@ class _OrderCard extends StatelessWidget {
   final bool busy;
   final VoidCallback? onAssign;
   final VoidCallback? onAdvance;
+  final VoidCallback? onAccept;
+  final VoidCallback? onDecline;
 
   @override
   Widget build(BuildContext context) {
@@ -310,7 +359,11 @@ class _OrderCard extends StatelessWidget {
                   style: AppText.cardTitle.copyWith(fontSize: 13),
                 ),
               ),
-              MarketChip(label: t.stepLabel(order.status)),
+              MarketChip(
+                label: order.awaitingDepot
+                    ? strings.awaitingYourAnswer
+                    : t.stepLabel(order.status),
+              ),
             ],
           ),
           const SizedBox(height: 4),
@@ -368,6 +421,54 @@ class _OrderCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (onAccept != null || onDecline != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (onAccept != null)
+                  Expanded(
+                    child: SizedBox(
+                      height: 38,
+                      child: FilledButton(
+                        key: ValueKey('portal-accept-${order.id}'),
+                        onPressed: busy ? null : onAccept,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.flame,
+                          padding: EdgeInsets.zero,
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: Text(strings.acceptOrder),
+                      ),
+                    ),
+                  ),
+                if (onAccept != null && onDecline != null)
+                  const SizedBox(width: 8),
+                if (onDecline != null)
+                  Expanded(
+                    child: SizedBox(
+                      height: 38,
+                      child: OutlinedButton(
+                        key: ValueKey('portal-decline-${order.id}'),
+                        onPressed: busy ? null : onDecline,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFB42318),
+                          side: const BorderSide(color: Color(0xFFF3C6C2)),
+                          padding: EdgeInsets.zero,
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: Text(strings.declineOrder),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
           if (onAssign != null || onAdvance != null) ...[
             const SizedBox(height: 10),
             Row(

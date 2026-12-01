@@ -97,6 +97,9 @@ class Order {
     this.isTracked = true,
     this.distributorId = '',
     this.review,
+    this.declineCode = '',
+    this.declineNote = '',
+    this.declinedAt,
   });
 
   final String id;
@@ -159,8 +162,31 @@ class Order {
   /// allows one review per order, so a non-null value means "already rated".
   final OrderReview? review;
 
+  /// `orders.decline_code`: the fixed reason the depot gave when it turned the
+  /// order down. Empty for every order the depot did not decline.
+  final String declineCode;
+
+  /// `orders.decline_note`: the depot's own words, for the `other` reason.
+  final String declineNote;
+
+  /// `orders.declined_at`: when the order was declined.
+  final DateTime? declinedAt;
+
   bool get needsConfirmation =>
       rawStatus == 'confirming' || rawStatus == 'pending';
+
+  /// The order still waits for its depot to accept or decline it. Checkout
+  /// writes `confirming`; the depot's answer moves it on.
+  bool get awaitingDepot => rawStatus == 'pending' || rawStatus == 'confirming';
+
+  /// The depot accepted the order, so a rider can now be dispatched.
+  bool get acceptedByDepot =>
+      rawStatus == 'confirmed' ||
+      (!awaitingDepot && status.step >= OrderStatus.pickedUp.step);
+
+  /// The depot turned the order down: it is cancelled with a recorded reason,
+  /// and the customer is pointed at another depot.
+  bool get depotDeclined => declineCode.isNotEmpty;
 
   /// True when the order includes a cylinder refill. Accessories-only orders
   /// carry no gas product and a quantity of 0.
@@ -203,6 +229,9 @@ class Order {
     bool? isTracked,
     String? distributorId,
     OrderReview? review,
+    String? declineCode,
+    String? declineNote,
+    DateTime? declinedAt,
   }) =>
       Order(
         id: id,
@@ -230,6 +259,9 @@ class Order {
         riderId: riderId ?? this.riderId,
         rider: rider ?? this.rider,
         review: review ?? this.review,
+        declineCode: declineCode ?? this.declineCode,
+        declineNote: declineNote ?? this.declineNote,
+        declinedAt: declinedAt ?? this.declinedAt,
         accessories: accessories,
       );
 
@@ -256,6 +288,9 @@ class Order {
         'delivered_at': deliveredAt?.toIso8601String(),
         'rider_id': riderId ?? rider?.id,
         'review': review?.toJson(),
+        'decline_code': declineCode,
+        'decline_note': declineNote,
+        'declined_at': declinedAt?.toIso8601String(),
         'accessory_items': [
           for (final line in accessories) line.toSnapshot(),
         ],
@@ -284,6 +319,9 @@ class Order {
         distributorId: json['distributor_id'] as String? ?? '',
         riderId: json['rider_id'] as String?,
         review: OrderReview.fromJson(json['review']),
+        declineCode: json['decline_code'] as String? ?? '',
+        declineNote: json['decline_note'] as String? ?? '',
+        declinedAt: DateTime.tryParse(json['declined_at'] as String? ?? ''),
         createdAt:
             DateTime.tryParse(json['created_at'] as String? ?? '') ??
                 DateTime.now(),

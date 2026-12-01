@@ -7,6 +7,7 @@ import '../models/depot_listing.dart';
 import '../models/distributor.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
+import '../models/order_decline.dart';
 import '../models/payment_method.dart';
 import '../models/payment_status.dart';
 import '../models/rider.dart';
@@ -239,6 +240,18 @@ abstract class DistributorGateway {
 
   /// Closes the delivery: `arrived` then `delivered`, like the ops console.
   Future<Order> completeOrder(Order order);
+
+  /// Accepts an incoming order for this depot. The database proves the caller
+  /// owns the depot (or is an admin) and only answers an order still waiting.
+  Future<Order> acceptOrder(Order order);
+
+  /// Declines an incoming order with the reason the customer will read. The
+  /// order closes as cancelled and its reserved extras go back on the shelf.
+  Future<Order> declineOrder(
+    Order order, {
+    required DepotDeclineReason reason,
+    String note = '',
+  });
 
   // --- Platform console ----------------------------------------------------
 
@@ -1008,6 +1021,57 @@ class SupabaseDistributorGateway implements DistributorGateway {
     return next;
   }
 
+  @override
+  Future<Order> acceptOrder(Order order) => _answerOrder(
+        'accept_depot_order',
+        {'p_order_id': order.id},
+        order,
+      );
+
+  @override
+  Future<Order> declineOrder(
+    Order order, {
+    required DepotDeclineReason reason,
+    String note = '',
+  }) {
+    final written = note.trim();
+    return _answerOrder(
+      'decline_depot_order',
+      {
+        'p_order_id': order.id,
+        'p_code': reason.code,
+        'p_note': written.isEmpty ? null : written,
+      },
+      order,
+    );
+  }
+
+  /// Answers an incoming order through the atomic RPC, then re-reads the row so
+  /// the portal shows the stored status and reason rather than a guess.
+  Future<Order> _answerOrder(
+    String rpc,
+    Map<String, Object?> params,
+    Order order,
+  ) async {
+    try {
+      await _client.rpc(rpc, params: params);
+      final row = await _client
+          .from('orders')
+          .select(dispatchOrderSelect)
+          .eq('id', order.id)
+          .single();
+      return orderFromRow(row);
+    } on PostgrestException catch (error) {
+      throw DistributorException(switch (error.code) {
+        '22000' || '23514' || 'P0001' => DistributorFailure.rejected,
+        '42501' => DistributorFailure.forbidden,
+        _ => DistributorFailure.unavailable,
+      });
+    } catch (error) {
+      _fail(error);
+    }
+  }
+
   Future<Order> _step(Order order, OrderStatus target) async {
     try {
       final row = await _client
@@ -1279,6 +1343,17 @@ class UnavailableDistributorGateway implements DistributorGateway {
 
   @override
   Future<Order> completeOrder(Order order) async => _offline();
+
+  @override
+  Future<Order> acceptOrder(Order order) async => _offline();
+
+  @override
+  Future<Order> declineOrder(
+    Order order, {
+    required DepotDeclineReason reason,
+    String note = '',
+  }) async =>
+      _offline();
 
   @override
   Future<List<Distributor>> all() async => _offline();
@@ -1970,6 +2045,41 @@ class MockDistributorGateway implements DistributorGateway {
       next = await advanceOrder(next);
     }
     return next;
+  }
+
+  @override
+  Future<Order> acceptOrder(Order order) async {
+    _requireApprovedOwn(order.distributorId);
+    if (!order.awaitingDepot) {
+      throw const DistributorException(DistributorFailure.rejected);
+    }
+    return _replace(order.copyWith(
+      status: OrderStatus.confirmed,
+      rawStatus: 'confirmed',
+    ));
+  }
+
+  @override
+  Future<Order> declineOrder(
+    Order order, {
+    required DepotDeclineReason reason,
+    String note = '',
+  }) async {
+    _requireApprovedOwn(order.distributorId);
+    final written = note.trim();
+    // Mirrors `decline_depot_order`: only a waiting order, and "other" needs
+    // words the customer can actually read.
+    if (!order.awaitingDepot ||
+        (reason == DepotDeclineReason.other && written.length < 4)) {
+      throw const DistributorException(DistributorFailure.rejected);
+    }
+    return _replace(order.copyWith(
+      status: OrderStatus.cancelled,
+      rawStatus: 'cancelled',
+      declineCode: reason.code,
+      declineNote: written,
+      declinedAt: DateTime.now(),
+    ));
   }
 
   Order _replace(Order order) {

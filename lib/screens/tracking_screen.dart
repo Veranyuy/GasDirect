@@ -13,6 +13,7 @@ import '../utils/phone_call.dart';
 import '../utils/zone_coverage.dart';
 import '../widgets/gaz_top_bar.dart';
 import '../widgets/cancel_order_action.dart';
+import '../widgets/depot_decline_notice.dart';
 import '../widgets/map_backdrop.dart';
 import '../widgets/payment_badge.dart';
 import '../widgets/report_order_issue_sheet.dart';
@@ -94,7 +95,7 @@ class TrackingScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
               child: _StatusCard(
                 status: live.status,
-                label: t.statusLabel(live.status),
+                label: t.orderStateLabel(live),
                 eta: t.etaForStatus(live.status),
                 // The map must keep its height, so the cancel action rides in
                 // the status card instead of taking a row of its own.
@@ -104,6 +105,11 @@ class TrackingScreen extends StatelessWidget {
                     : null,
               ),
             ),
+            if (live.depotDeclined)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: DepotDeclineNotice(order: live),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: _PaymentStrip(order: live, strings: t),

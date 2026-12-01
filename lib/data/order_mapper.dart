@@ -52,6 +52,9 @@ Order orderFromRow(Map<String, dynamic> row) {
     deliveredAt: DateTime.tryParse(row['delivered_at'] as String? ?? ''),
     rider: rider == null ? null : Rider.fromJson(rider),
     review: OrderReview.fromJson(row['review']),
+    declineCode: row['decline_code'] as String? ?? '',
+    declineNote: row['decline_note'] as String? ?? '',
+    declinedAt: DateTime.tryParse(row['declined_at'] as String? ?? ''),
     accessories: accessoryLinesFromJson(row['accessory_items']),
   );
 }

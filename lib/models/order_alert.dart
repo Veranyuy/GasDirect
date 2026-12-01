@@ -15,6 +15,9 @@ enum OrderAlertKind {
   arrived,
   delivered,
   cancelled,
+
+  /// The depot turned the order down before dispatch, with a reason.
+  declined,
   assigned;
 
   /// The alert for a status change, or null for a status nobody is alerted

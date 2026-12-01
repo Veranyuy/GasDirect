@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/order_refresh.dart';
 import '../widgets/cancel_order_action.dart';
+import '../widgets/depot_decline_notice.dart';
 import '../widgets/payment_badge.dart';
 import '../widgets/rate_order_sheet.dart';
 import '../widgets/recover_order_sheet.dart';
@@ -122,12 +123,19 @@ class _OrderTile extends StatelessWidget {
                   style: AppText.cardTitle,
                 ),
               ),
-              _StatusChip(
-                label: t.statusLabel(order.status),
-                status: order.status,
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 148),
+                child: _StatusChip(
+                  label: t.orderChipLabel(order),
+                  status: order.status,
+                ),
               ),
             ],
           ),
+          if (order.depotDeclined) ...[
+            const SizedBox(height: 10),
+            DepotDeclineNotice(order: order),
+          ],
           const SizedBox(height: 6),
           Row(
             children: [
@@ -381,6 +389,8 @@ class _StatusChip extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w700,

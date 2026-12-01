@@ -326,6 +326,45 @@ class MarketStrings {
       _s('Commission this week', 'Commission cette semaine');
   String get pendingOrdersCount => _s('Orders in progress', 'Commandes en cours');
 
+  // Incoming order answer ---------------------------------------------------
+  String get awaitingYourAnswer =>
+      _s('Waiting for your answer', 'En attente de votre réponse');
+  String get acceptOrder => _s('Accept order', 'Accepter');
+  String get declineOrder => _s('Decline', 'Refuser');
+  String get orderAccepted => _s('Order accepted', 'Commande acceptée');
+  String get orderDeclined =>
+      _s('Order declined — the customer is told why', 'Commande refusée — le client voit le motif');
+  String get acceptFailed =>
+      _s('Could not accept — try again', 'Acceptation impossible — réessayez');
+  String get declineFailed =>
+      _s('Could not decline — try again', 'Refus impossible — réessayez');
+  String get declineReasonTitle =>
+      _s('Why decline this order?', 'Pourquoi refuser cette commande ?');
+  String get declineReasonHelp => _s(
+        'The customer reads this reason and is pointed to another depot.',
+        'Le client voit ce motif et est orienté vers un autre dépôt.',
+      );
+  String get declineOutOfStock => _s(
+        'Out of this cylinder brand/size',
+        'Marque ou format de bouteille épuisé',
+      );
+  String get declineClosingSoon =>
+      _s('Depot closing soon', 'Dépôt bientôt fermé');
+  String get declineNoRider =>
+      _s('No rider available', 'Aucun livreur disponible');
+  String get declineOther => _s('Other reason', 'Autre motif');
+  String get declineNoteLabel => _s('Note for the customer', 'Note pour le client');
+  String get declineNoteHint => _s(
+        'e.g. only 6 kg bottles left in this brand',
+        'ex. il ne reste que des bouteilles de 6 kg dans cette marque',
+      );
+  String get declineNoteRequired => _s(
+        'Add a short note so the customer knows what happened.',
+        'Ajoutez une courte note pour expliquer le refus au client.',
+      );
+  String get declineSubmit => _s('Decline order', 'Refuser la commande');
+  String get cancelShort => _s('Cancel', 'Annuler');
+
   // Daily cash reconciliation -----------------------------------------------
   String get cashReconciliation =>
       _s('Daily cash reconciliation', 'Rapprochement des espèces');

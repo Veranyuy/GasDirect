@@ -16,10 +16,24 @@ class OrderStatusEvent {
     this.rider,
     this.paymentStatus,
     this.isTracked,
+    this.rawStatus,
+    this.declineCode,
+    this.declineNote,
+    this.declinedAt,
   });
 
   final String orderId;
   final OrderStatus status;
+
+  /// The stored `orders.order_status` string. [OrderStatus] folds `confirming`
+  /// and `confirmed` together, but the customer has to tell "waiting for the
+  /// depot" from "accepted by the depot".
+  final String? rawStatus;
+
+  /// `orders.decline_code`, when the depot declined the order.
+  final String? declineCode;
+  final String? declineNote;
+  final DateTime? declinedAt;
 
   /// `orders.is_tracked` from the same broadcast; null on an older payload.
   final bool? isTracked;
@@ -173,12 +187,19 @@ class SupabaseOrderFeed implements OrderFeed {
       callback: (message) {
         if (controller.isClosed) return;
         final payload = broadcastPayload(message);
+        final rawStatus = payload['status'] as String?;
         controller.add(
           OrderStatusEvent(
             orderId: orderId,
-            status: OrderStatus.fromId(payload['status'] as String?),
+            status: OrderStatus.fromId(rawStatus),
+            rawStatus: rawStatus,
             rider: riderFromBroadcast(payload['rider']),
             isTracked: payload['is_tracked'] as bool?,
+            declineCode: payload['decline_code'] as String?,
+            declineNote: payload['decline_note'] as String?,
+            declinedAt: DateTime.tryParse(
+              payload['declined_at'] as String? ?? '',
+            ),
             paymentStatus: payload['payment_status'] is String
                 ? PaymentStatus.fromId(payload['payment_status'] as String)
                 : null,

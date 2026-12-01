@@ -480,6 +480,10 @@ class AppState extends ChangeNotifier {
 
   String _selectedCity = kDefaultCity;
   String? _selectedDistributorId;
+
+  /// Counts "show me the depots" requests from order screens, so the shell can
+  /// bring the depot shelf back to the front.
+  int _browseDepotsRequest = 0;
   List<Distributor> _allDistributors = const [];
   List<DepotListing> _listings = const [];
   Distributor? _myDistributor;
@@ -675,6 +679,16 @@ class AppState extends ChangeNotifier {
     _locationConfirmed = false;
     _fixLatitude = null;
     _fixLongitude = null;
+  }
+
+  /// How many times a screen asked for the depot shelf, so the shell opens the
+  /// Home tab from any route.
+  int get browseDepotsRequest => _browseDepotsRequest;
+
+  /// Asks the shell to show the depot shelf of the current city.
+  void browseDepotsNow() {
+    _browseDepotsRequest++;
+    notifyListeners();
   }
 
   /// Approved depots in [city], for the rider application's depot picker.
@@ -1851,13 +1865,21 @@ class AppState extends ChangeNotifier {
     final current = _orders[index];
     final updated = current.copyWith(
       status: event.status,
+      rawStatus: event.rawStatus,
       rider: event.rider ?? current.rider,
       paymentStatus: event.paymentStatus,
       isTracked: event.isTracked ?? current.isTracked,
+      declineCode: event.declineCode,
+      declineNote: event.declineNote,
+      declinedAt: event.declinedAt,
     );
     _orders = List.of(_orders)..[index] = updated;
     if (event.status != current.status) {
-      final kind = OrderAlertKind.forStatus(updated.status);
+      // A decline is a cancellation with a reason, and the customer hears it
+      // as such in the banner.
+      final kind = updated.depotDeclined
+          ? OrderAlertKind.declined
+          : OrderAlertKind.forStatus(updated.status);
       if (kind != null) {
         _emitAlert(
           OrderAlert(

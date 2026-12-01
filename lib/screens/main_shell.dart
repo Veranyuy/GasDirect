@@ -22,6 +22,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   AppState? _state;
   StreamSubscription<OrderAlert>? _alerts;
   AppState? _alertsState;
+  int _seenBrowseDepots = 0;
   bool _promptScheduled = false;
   bool _promptShown = false;
 
@@ -38,6 +39,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (!identical(_state, state)) {
       _state?.removeListener(_onStateChanged);
       _state = state;
+      _seenBrowseDepots = state.browseDepotsRequest;
       state.addListener(_onStateChanged);
     }
     if (!identical(_alertsState, state)) {
@@ -50,7 +52,15 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     _scheduleSurveyPrompt();
   }
 
-  void _onStateChanged() => _scheduleSurveyPrompt();
+  void _onStateChanged() {
+    // A customer recovering from a depot decline lands on the depot shelf.
+    final state = _state;
+    if (state != null && state.browseDepotsRequest != _seenBrowseDepots) {
+      _seenBrowseDepots = state.browseDepotsRequest;
+      if (mounted && _index != 0) setState(() => _index = 0);
+    }
+    _scheduleSurveyPrompt();
+  }
 
   /// The customer hears every status change of the order being tracked, with
   /// one tap to open the Orders tab.
