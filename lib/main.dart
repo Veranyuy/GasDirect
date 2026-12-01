@@ -12,6 +12,7 @@ import 'data/admin_service.dart';
 import 'data/auth_service.dart';
 import 'data/dispatch_service.dart';
 import 'data/distributor_service.dart';
+import 'data/error_reporting.dart';
 import 'data/firebase_push_service.dart';
 import 'data/gas_repository.dart';
 import 'data/order_feed.dart';
@@ -30,6 +31,9 @@ import 'utils/push_navigation.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Installed before anything else so a startup failure is still reported; the
+  // sinks are attached once Supabase (and optionally Sentry) is known.
+  final errors = ErrorReporter()..install();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -78,6 +82,12 @@ Future<void> main() async {
   } catch (error) {
     debugPrint('GazDirect: Supabase unavailable ($error)');
   }
+
+  if (supabaseReady) {
+    errors.addSink(SupabaseErrorSink(Supabase.instance.client));
+  }
+  final sentry = SentryErrorSink.fromEnvironment();
+  if (sentry != null) errors.addSink(sentry);
 
   // Push is optional: without Firebase config (or without Supabase to store
   // the token) this is the disabled gateway and the app is unchanged.

@@ -108,6 +108,53 @@ unconfigured mobile build. Web push also needs a
 background; until it is added, `getToken` fails quietly and nothing is
 registered.
 
+## Rider live tracking
+
+An approved smartphone rider is tracked only while they are **on shift with an
+active delivery**. Android runs a `location` foreground service with a
+persistent notification (“GazDirect — Live delivery tracking active” / “Suivi de
+livraison actif”), so fixes keep arriving when the screen is locked or the rider
+switches apps. iOS uses `UIBackgroundModes: location` with background updates
+and the blue location indicator. Tracking starts when a rider is online and
+`riderJobs()` shows a live delivery, and stops when the last delivery is
+delivered, when the rider goes off shift, or on sign-out. Switching the app to
+French restarts the stream so the notification switches language too.
+
+Web and desktop builds never start the stream: the rider workspace still loads
+and advances deliveries with in-app alerts, and nothing throws.
+
+The permissions are declared in `android/app/src/main/AndroidManifest.xml`
+(`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`,
+`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`,
+`WAKE_LOCK`) and `ios/Runner/Info.plist` (`NSLocationWhenInUseUsageDescription`,
+`NSLocationAlwaysAndWhenInUseUsageDescription`, `NSLocationAlwaysUsageDescription`,
+`UIBackgroundModes` → `location`). English prompts live in `Info.plist`, French
+in `ios/Runner/fr.lproj/InfoPlist.strings`. Play Console requires the
+background-location declaration for `ACCESS_BACKGROUND_LOCATION`; Apple requires
+the “Always” choice, which the rider grants in Settings when the system asks.
+
+## Crash reports
+
+`FlutterError.onError` and `PlatformDispatcher.instance.onError` feed one
+`ErrorReporter`: it strips phone numbers, e-mail addresses, bearer tokens and
+JWTs, deduplicates an identical error for a minute, caps a crash loop at 20
+reports per five minutes, then inserts into `app_error_logs`. The table's
+trigger re-sanitizes server-side, clamps every field, attaches the caller's
+account or guest identity and silently drops more than 30 rows a minute. Clients
+can only insert; admins read the rows through RLS. `send-push-notification` also
+writes its critical failures there with `platform = 'edge'`.
+
+Sentry is optional and needs no extra package: pass a DSN define and the same
+reports are forwarded as Sentry envelopes in parallel.
+
+```sh
+flutter build web --dart-define=SENTRY_DSN=https://key@sentry.example.com/42 \
+  --dart-define=APP_VERSION=1.0.0
+```
+
+Without `SENTRY_DSN` only Supabase is used. `APP_VERSION` is optional and only
+labels the report.
+
 ## Android release signing
 
 1. Create the upload keystore (see `android/key.properties.example`).

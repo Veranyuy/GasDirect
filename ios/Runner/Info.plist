@@ -7,7 +7,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>GazDirect uses your location only to place your delivery pin in your city.</string>
+	<string>GazDirect uses your location to place your delivery pin in your city. While you are on shift as a rider, it also shares the live position of your active delivery with dispatch and the customer.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>GazDirect shares a rider's position while they are on shift with an active delivery, so dispatch and the customer can follow the delivery even when the phone is locked. Sharing stops when the delivery ends or the rider goes off shift.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>GazDirect shares a rider's position while they are on shift with an active delivery, so dispatch and the customer can follow the delivery even when the phone is locked.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>GazDirect opens your photos only when you pick a profile picture.</string>
 	<key>CFBundleDisplayName</key>

@@ -20,6 +20,7 @@ import '../data/payment_service.dart';
 import '../data/push_service.dart';
 import '../data/refill_reminder_store.dart';
 import '../data/rider_service.dart';
+import '../data/rider_tracking_service.dart';
 import '../data/support_service.dart';
 import '../data/usage_survey_store.dart';
 import '../l10n/gaz_strings.dart';
@@ -62,6 +63,7 @@ class AppState extends ChangeNotifier {
     DistributorGateway? market,
     SupportGateway? support,
     PushGateway? push,
+    RiderTracker? riderTracker,
     bool? mobileMoneyEnabled,
     bool? demoMode,
     DateTime Function()? clock,
@@ -112,6 +114,7 @@ class AppState extends ChangeNotifier {
                ? MockSupportGateway()
                : const UnavailableSupportGateway()),
        _push = push ?? const DisabledPushGateway() {
+    _tracker = riderTracker ?? RiderTracker(onPosition: _pushRiderPosition);
     if (_demoMode) _seedDemoData();
     _paymentSub = _payments.settlements.listen(_applyPaymentResult);
   }
@@ -128,6 +131,13 @@ class AppState extends ChangeNotifier {
 
   /// FCM when this build is configured; a silent no-op otherwise.
   final PushGateway _push;
+
+  /// Streams the rider's own position while they are on shift with a delivery.
+  /// Web and desktop resolve to a tracker that never starts.
+  late final RiderTracker _tracker;
+
+  /// The rider's own current deliveries; drives when live tracking runs.
+  List<Order> _riderActiveJobs = const [];
 
   /// Ceiling for reads and unlocks; a dead mobile link must resolve into an
   /// error state instead of hanging a spinner.
@@ -420,6 +430,8 @@ class AppState extends ChangeNotifier {
   Future<void> loadRiderProfile() async {
     if (!isSignedIn) {
       _riderLoaded = true;
+      _riderActiveJobs = const [];
+      unawaited(_tracker.stop());
       if (_myRider != null) {
         _myRider = null;
         notifyListeners();
@@ -433,7 +445,69 @@ class AppState extends ChangeNotifier {
     }
     _riderLoaded = true;
     _watchRiderInbox();
+    await _resumeRiderShift();
     notifyListeners();
+  }
+
+  /// True while the phone is streaming this rider's live position.
+  bool get isLiveTracking => _tracker.isTracking;
+
+  /// Cold start on shift: fetch the rider's deliveries before deciding, so a
+  /// rider who locks the phone mid-delivery keeps being tracked.
+  Future<void> _resumeRiderShift() async {
+    final rider = _myRider;
+    if (rider == null ||
+        !rider.isApproved ||
+        !rider.usesApp ||
+        !rider.isOnline) {
+      _riderActiveJobs = const [];
+      await _tracker.stop();
+      return;
+    }
+    try {
+      _riderActiveJobs = await _bounded(_riderGateway.jobs());
+    } catch (error) {
+      debugPrint('GazDirect: rider jobs unavailable ($error)');
+    }
+    // Never awaited: the first start can wait on a permission prompt, and the
+    // workspace must stay usable while the rider answers it.
+    unawaited(_syncRiderTracking());
+  }
+
+  /// Live tracking runs only while the rider is on shift *and* carrying a
+  /// delivery; either ending stops the stream (and the notification).
+  Future<void> _syncRiderTracking() async {
+    final rider = _myRider;
+    final onShift = rider != null &&
+        rider.isApproved &&
+        rider.usesApp &&
+        rider.isOnline;
+    final hasDelivery =
+        _riderActiveJobs.any((order) => order.status.isActive);
+    if (!onShift || !hasDelivery) {
+      await _tracker.stop();
+      return;
+    }
+    final started = await _tracker.start(
+      locale: language == AppLanguage.fr ? 'fr' : 'en',
+    );
+    if (!started) {
+      debugPrint('GazDirect: live tracking unavailable on this device');
+    }
+  }
+
+  Future<void> _pushRiderPosition(double latitude, double longitude) async {
+    final rider = _myRider;
+    if (rider == null) return;
+    try {
+      await _riderGateway.updatePosition(
+        riderId: rider.id,
+        latitude: latitude,
+        longitude: longitude,
+      );
+    } catch (error) {
+      debugPrint('GazDirect: rider position not sent ($error)');
+    }
   }
 
   /// Throws [RiderException]; the form translates the reason.
@@ -446,7 +520,13 @@ class AppState extends ChangeNotifier {
     return rider;
   }
 
-  Future<List<Order>> riderJobs() => _bounded(_riderGateway.jobs());
+  Future<List<Order>> riderJobs() async {
+    final jobs = await _bounded(_riderGateway.jobs());
+    _riderActiveJobs = jobs;
+    // Not awaited: starting the GPS stream may wait on a permission prompt.
+    unawaited(_syncRiderTracking());
+    return jobs;
+  }
 
   Future<DailyCod> riderDailyCod() => _bounded(_riderGateway.todaySummary());
 
@@ -470,6 +550,16 @@ class AppState extends ChangeNotifier {
     if (index >= 0) {
       _orders = List.of(_orders)..[index] = updated;
     }
+    final jobIndex = _riderActiveJobs.indexWhere(
+      (row) => row.id == updated.id,
+    );
+    if (jobIndex >= 0) {
+      _riderActiveJobs = List.of(_riderActiveJobs)..[jobIndex] = updated;
+    }
+    // Delivering the last job ends the shift's tracking, even from a screen
+    // that has already been popped. Not awaited: a fresh start may wait on a
+    // permission prompt, and the workspace must not freeze behind it.
+    unawaited(_syncRiderTracking());
     notifyListeners();
     return updated;
   }
@@ -479,6 +569,7 @@ class AppState extends ChangeNotifier {
     final rider = _myRider;
     if (rider == null) return;
     _myRider = rider.copyWith(isOnline: isOnline && rider.isApproved);
+    await _resumeRiderShift();
     notifyListeners();
   }
 
@@ -967,6 +1058,8 @@ class AppState extends ChangeNotifier {
     _adminIdentity = null;
     _myRider = null;
     _riderLoaded = false;
+    _riderActiveJobs = const [];
+    await _tracker.stop();
     _myDistributor = null;
     _distributorLoaded = false;
     _stopInboxes();
@@ -1020,6 +1113,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     // The next push must arrive in the language now on screen.
     unawaited(_syncPush());
+    // The persistent tracking notification must switch language too.
+    if (_tracker.isTracking) unawaited(_restartRiderTracking());
+  }
+
+  Future<void> _restartRiderTracking() async {
+    await _tracker.stop();
+    await _syncRiderTracking();
   }
 
   String get coordinatesLabel =>
@@ -2064,6 +2164,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    unawaited(_tracker.stop());
     _stopWatching();
     _stopInboxes();
     _alertEvents.close();

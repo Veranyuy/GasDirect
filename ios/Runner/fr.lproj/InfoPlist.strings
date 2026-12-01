@@ -1,2 +1,5 @@
 /* iOS system permission prompts, French. */
-"NSLocationWhenInUseUsageDescription" = "GazDirect utilise votre position uniquement pour placer votre repère de livraison dans votre ville.";
+
+"NSLocationWhenInUseUsageDescription" = "GazDirect utilise votre position pour placer votre repère de livraison dans votre ville. Pendant votre service de livreur, elle partage aussi la position de votre livraison active avec la centrale et le client.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "GazDirect partage la position du livreur en service avec une livraison active, afin que la centrale et le client suivent la livraison même téléphone verrouillé. Le partage s'arrête à la fin de la livraison ou hors service.";
+"NSLocationAlwaysUsageDescription" = "GazDirect partage la position du livreur en service avec une livraison active, afin que la centrale et le client suivent la livraison même téléphone verrouillé.";

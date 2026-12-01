@@ -260,6 +260,21 @@ Deno.serve(async (req: Request) => {
     { auth: { persistSession: false } },
   );
 
+  // Critical failures land in the same table the app reports to, so production
+  // can be inspected in one place. Logging never blocks the push path.
+  const logFailure = async (message: string, detail?: unknown) => {
+    try {
+      await supabase.from("app_error_logs").insert({
+        message: message.slice(0, 1000),
+        stack: detail ? String(detail).slice(0, 2000) : null,
+        platform: "edge",
+        context: "send-push-notification",
+      });
+    } catch (error) {
+      console.error("send-push-notification: error log failed", error);
+    }
+  };
+
   const { data: order, error: orderError } = await supabase
     .from("orders")
     .select(
@@ -270,6 +285,7 @@ Deno.serve(async (req: Request) => {
 
   if (orderError) {
     console.error("send-push-notification: order lookup failed", orderError.message);
+    await logFailure("send-push-notification: order lookup failed", orderError);
     return json(500, { error: "order_lookup_failed" });
   }
   if (!order) return json(404, { error: "order_not_found" });
@@ -287,6 +303,7 @@ Deno.serve(async (req: Request) => {
       return json(200, { skipped: "duplicate" });
     }
     console.error("send-push-notification: claim failed", claimError.message);
+    await logFailure("send-push-notification: claim failed", claimError);
     return json(500, { error: "claim_failed" });
   }
 
@@ -301,6 +318,7 @@ Deno.serve(async (req: Request) => {
   const { data: devices, error: tokenError } = await tokensQuery;
   if (tokenError) {
     console.error("send-push-notification: token lookup failed", tokenError.message);
+    await logFailure("send-push-notification: token lookup failed", tokenError);
     return json(500, { error: "token_lookup_failed" });
   }
   if (!devices || devices.length === 0) {
@@ -312,6 +330,7 @@ Deno.serve(async (req: Request) => {
     bearer = await accessToken(account);
   } catch (error) {
     console.error("send-push-notification: FCM auth failed", error);
+    await logFailure("send-push-notification: FCM auth failed", error);
     return json(502, { error: "fcm_auth_failed" });
   }
 

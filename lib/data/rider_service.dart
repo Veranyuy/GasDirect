@@ -104,6 +104,14 @@ abstract class RiderGateway {
 
   Future<void> setOnline(bool isOnline);
 
+  /// Writes the rider's live position while they carry a delivery. Called from
+  /// the background tracker, so failures stay quiet and the next fix retries.
+  Future<void> updatePosition({
+    required String riderId,
+    required double latitude,
+    required double longitude,
+  });
+
   Future<DailyCod> todaySummary();
 
   /// The rider's own cash due today and the handover they confirmed for it.
@@ -290,6 +298,26 @@ class SupabaseRiderGateway implements RiderGateway {
   }
 
   @override
+  Future<void> updatePosition({
+    required String riderId,
+    required double latitude,
+    required double longitude,
+  }) async {
+    final uid = _uid;
+    try {
+      // RLS restricts the write to the rider's own row.
+      await _client
+          .from('riders')
+          .update({'current_lat': latitude, 'current_lng': longitude})
+          .eq('id', riderId)
+          .eq('user_id', uid);
+    } catch (error) {
+      debugPrint('GazDirect: rider position failed ($error)');
+      throw const RiderException(RiderFailure.unavailable);
+    }
+  }
+
+  @override
   Future<DailyCod> todaySummary() async {
     try {
       final result = await _client.rpc('rider_day_summary');
@@ -389,6 +417,14 @@ class UnavailableRiderGateway implements RiderGateway {
 
   @override
   Future<void> setOnline(bool isOnline) async => _unavailable();
+
+  @override
+  Future<void> updatePosition({
+    required String riderId,
+    required double latitude,
+    required double longitude,
+  }) async =>
+      _unavailable();
 
   @override
   Future<DailyCod> todaySummary() async => _unavailable();
@@ -514,6 +550,19 @@ class MockRiderGateway implements RiderGateway {
     profile = rider.copyWith(
       isOnline: isOnline && rider.isApproved ? true : false,
     );
+  }
+
+  @override
+  Future<void> updatePosition({
+    required String riderId,
+    required double latitude,
+    required double longitude,
+  }) async {
+    final rider = profile;
+    if (rider == null || rider.id != riderId) {
+      throw const RiderException(RiderFailure.notApproved);
+    }
+    profile = rider.copyWith(latitude: latitude, longitude: longitude);
   }
 
   @override

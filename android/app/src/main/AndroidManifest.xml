@@ -4,6 +4,15 @@
     <!-- "Use Present Location" on the delivery pin (foreground only). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- Rider live tracking: a location foreground service keeps the stream
+         alive with the screen locked or the app in the background. The
+         persistent notification needs POST_NOTIFICATIONS on Android 13+, and
+         the wake lock keeps the CPU from sleeping between fixes. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- GPS is optional so the app still installs on tablets without one. -->
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <application
