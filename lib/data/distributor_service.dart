@@ -86,6 +86,10 @@ abstract class DistributorGateway {
   Future<Distributor> apply(DistributorApplication application);
 
   /// Owner-editable profile fields (the verdict and commission stay server).
+  ///
+  /// [latitude]/[longitude] replace the depot's pinned spot when both are
+  /// given, so a depot that moved or was mis-pinned can be corrected; passing
+  /// neither leaves the stored pin alone.
   Future<Distributor> updateProfile({
     required String id,
     required String businessName,
@@ -93,6 +97,8 @@ abstract class DistributorGateway {
     required String depotAddress,
     required String phone,
     required List<String> brandsCarried,
+    double? latitude,
+    double? longitude,
   });
 
   Future<Distributor> setOpen(String id, bool isOpen);
@@ -401,6 +407,8 @@ class SupabaseDistributorGateway implements DistributorGateway {
     required String depotAddress,
     required String phone,
     required List<String> brandsCarried,
+    double? latitude,
+    double? longitude,
   }) async {
     final digits = PaymentPhone.normalize(phone);
     if (businessName.trim().length < 2 ||
@@ -413,6 +421,12 @@ class SupabaseDistributorGateway implements DistributorGateway {
       'depot_address': depotAddress.trim(),
       'phone': '+237$digits',
       'brands_carried': brandsCarried,
+      // A corrected pin replaces the stored one; without a pair the existing
+      // coordinates stay, so an edit of the name never drops the depot's spot.
+      if (latitude != null && longitude != null) ...{
+        'latitude': latitude,
+        'longitude': longitude,
+      },
     });
   }
 
@@ -1219,6 +1233,8 @@ class UnavailableDistributorGateway implements DistributorGateway {
     required String depotAddress,
     required String phone,
     required List<String> brandsCarried,
+    double? latitude,
+    double? longitude,
   }) async =>
       _offline();
 
@@ -1597,6 +1613,8 @@ class MockDistributorGateway implements DistributorGateway {
     required String depotAddress,
     required String phone,
     required List<String> brandsCarried,
+    double? latitude,
+    double? longitude,
   }) async {
     _replaceDistributor(
       id,
@@ -1605,6 +1623,8 @@ class MockDistributorGateway implements DistributorGateway {
         neighborhood: neighborhood.trim(),
         depotAddress: depotAddress.trim(),
         phone: phone.trim(),
+        latitude: latitude,
+        longitude: longitude,
         brandsCarried: brandsCarried,
       ),
     );

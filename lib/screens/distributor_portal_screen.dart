@@ -3,11 +3,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../data/distributor_service.dart';
+import '../data/location_service.dart';
 import '../l10n/market_strings.dart';
 import '../models/distributor.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
+import '../widgets/depot_location_field.dart';
 import '../widgets/depot_photo_field.dart';
 import 'distributor/portal_catalogue_tab.dart';
 import 'distributor/portal_orders_tab.dart';
@@ -20,9 +22,16 @@ import 'distributor/portal_zones_tab.dart';
 /// orders and dispatch, the gas and shop catalogue, delivery zones and fees,
 /// and the depot's riders with its cash-on-delivery earnings.
 class DistributorPortalScreen extends StatefulWidget {
-  const DistributorPortalScreen({super.key, required this.distributor});
+  const DistributorPortalScreen({
+    super.key,
+    required this.distributor,
+    this.locationService,
+  });
 
   final Distributor distributor;
+
+  /// Injected by tests so re-pinning never asks for a real GPS fix.
+  final LocationService? locationService;
 
   @override
   State<DistributorPortalScreen> createState() =>
@@ -41,7 +50,11 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
     final strings = MarketStrings(state.language);
     final draft = await showDialog<_ProfileDraft>(
       context: context,
-      builder: (_) => _ProfileDialog(depot: depot, strings: strings),
+      builder: (_) => _ProfileDialog(
+        depot: depot,
+        strings: strings,
+        locationService: widget.locationService,
+      ),
     );
     if (draft == null || !mounted) return;
     setState(() => _savingProfile = true);
@@ -59,6 +72,8 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
         depotAddress: draft.depotAddress,
         phone: draft.phone,
         brandsCarried: draft.brands,
+        latitude: draft.latitude,
+        longitude: draft.longitude,
       );
       _toast(strings.profileSaved);
     } on DistributorException catch (error) {
@@ -282,6 +297,8 @@ class _ProfileDraft {
     required this.depotAddress,
     required this.phone,
     required this.brands,
+    this.latitude,
+    this.longitude,
     this.photoBytes,
     this.removePhoto = false,
   });
@@ -299,16 +316,25 @@ class _ProfileDraft {
   /// Nine digits, no country prefix; the gateway adds `+237`.
   final String phone;
   final List<String> brands;
+
+  /// The corrected pin, or null when the depot has never had one.
+  final double? latitude;
+  final double? longitude;
 }
 
 /// Edits the details an owner may change. The city, the approval verdict and
 /// the commission are deliberately absent: the first keeps zones and riders
 /// consistent, and the database pins the last two.
 class _ProfileDialog extends StatefulWidget {
-  const _ProfileDialog({required this.depot, required this.strings});
+  const _ProfileDialog({
+    required this.depot,
+    required this.strings,
+    this.locationService,
+  });
 
   final Distributor depot;
   final MarketStrings strings;
+  final LocationService? locationService;
 
   @override
   State<_ProfileDialog> createState() => _ProfileDialogState();
@@ -328,6 +354,17 @@ class _ProfileDialogState extends State<_ProfileDialog> {
   Uint8List? _photoBytes;
   bool _removedPhoto = false;
   String? _error;
+
+  /// Opens on the stored pin, so saving without re-pinning keeps it.
+  double? _latitude;
+  double? _longitude;
+
+  @override
+  void initState() {
+    super.initState();
+    _latitude = widget.depot.latitude;
+    _longitude = widget.depot.longitude;
+  }
 
   @override
   void dispose() {
@@ -359,6 +396,8 @@ class _ProfileDialogState extends State<_ProfileDialog> {
           for (final brand in _brands.text.split(','))
             if (brand.trim().isNotEmpty) brand.trim(),
         ],
+        latitude: _latitude,
+        longitude: _longitude,
         photoBytes: _photoBytes,
         removePhoto: _removedPhoto && _photoBytes == null,
       ),
@@ -423,6 +462,21 @@ class _ProfileDialogState extends State<_ProfileDialog> {
                 hintText: 'Opposite the market, blue gate',
                 isDense: true,
               ),
+            ),
+            const SizedBox(height: 12),
+            DepotLocationField(
+              strings: strings,
+              keyPrefix: 'portal',
+              latitude: _latitude,
+              longitude: _longitude,
+              city: widget.depot.city,
+              hint: strings.repinLocationHint,
+              locationService: widget.locationService,
+              previewHeight: 96,
+              onPinned: (fix) => setState(() {
+                _latitude = fix.latitude;
+                _longitude = fix.longitude;
+              }),
             ),
             const SizedBox(height: 10),
             TextField(

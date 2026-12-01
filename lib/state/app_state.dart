@@ -942,6 +942,8 @@ class AppState extends ChangeNotifier {
     required String depotAddress,
     required String phone,
     required List<String> brandsCarried,
+    double? latitude,
+    double? longitude,
   }) async {
     final depot = _myDistributor;
     if (depot == null) {
@@ -955,6 +957,8 @@ class AppState extends ChangeNotifier {
         depotAddress: depotAddress,
         phone: phone,
         brandsCarried: brandsCarried,
+        latitude: latitude,
+        longitude: longitude,
       ),
     );
     _myDistributor = updated;

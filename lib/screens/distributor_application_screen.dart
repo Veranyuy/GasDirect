@@ -13,10 +13,10 @@ import '../theme/app_theme.dart';
 import '../utils/payment_phone.dart';
 import '../utils/pinned_address.dart';
 import '../widgets/city_picker_field.dart';
+import '../widgets/depot_location_field.dart';
 import '../widgets/depot_photo_field.dart';
 import '../widgets/gaz_top_bar.dart';
 import '../widgets/legal_links.dart';
-import '../widgets/map_backdrop.dart';
 
 /// "Register as a Gas Distributor": the depot details the platform owner
 /// reviews. The application always lands pending and the account can only have
@@ -60,18 +60,9 @@ class _DistributorApplicationScreenState
   /// ranked by their distance to the depot itself, not to its zones.
   double? _latitude;
   double? _longitude;
-  bool _locating = false;
-  String? _locationError;
-  late final LocationService _location;
 
   /// The shop-front photo picked on the form; it uploads with the application.
   Uint8List? _photo;
-
-  @override
-  void initState() {
-    super.initState();
-    _location = widget.locationService ?? const GeolocatorLocationService();
-  }
 
   @override
   void didChangeDependencies() {
@@ -155,41 +146,22 @@ class _DistributorApplicationScreenState
 
   /// Pins the depot on the device fix, then names the town and neighbourhood
   /// the fix falls in. Both are only suggestions: the fields stay editable.
-  Future<void> _useCurrentLocation() async {
-    if (_locating) return;
-    final state = GazScope.of(context);
-    final strings = MarketStrings(state.language);
+  void _applyPin(LocationFix fix) {
+    final pinned = pinnedAddressFor(
+      latitude: fix.latitude,
+      longitude: fix.longitude,
+      preferredCity: _city,
+      zones: GazScope.of(context).zones,
+    );
     setState(() {
-      _locating = true;
-      _locationError = null;
+      _latitude = fix.latitude;
+      _longitude = fix.longitude;
+      if (pinned.city != null) _city = pinned.city!;
+      // Text the owner already typed is never overwritten.
+      if (_neighborhood.text.trim().isEmpty && pinned.neighborhood != null) {
+        _neighborhood.text = pinned.neighborhood!;
+      }
     });
-    try {
-      final fix = await _location.currentPosition();
-      if (!mounted) return;
-      final pinned = pinnedAddressFor(
-        latitude: fix.latitude,
-        longitude: fix.longitude,
-        preferredCity: _city,
-        zones: state.zones,
-      );
-      setState(() {
-        _locating = false;
-        _latitude = fix.latitude;
-        _longitude = fix.longitude;
-        if (pinned.city != null) _city = pinned.city!;
-        // Text the owner already typed is never overwritten.
-        if (_neighborhood.text.trim().isEmpty &&
-            pinned.neighborhood != null) {
-          _neighborhood.text = pinned.neighborhood!;
-        }
-      });
-    } on LocationException {
-      if (!mounted) return;
-      setState(() {
-        _locating = false;
-        _locationError = strings.locationPinFailed;
-      });
-    }
   }
 
   @override
@@ -286,15 +258,14 @@ class _DistributorApplicationScreenState
                     onChanged: (city) => setState(() => _city = city),
                   ),
                   const SizedBox(height: 12),
-                  _LocationPinField(
+                  DepotLocationField(
                     strings: strings,
-                    locating: _locating,
                     enabled: !_saving,
                     latitude: _latitude,
                     longitude: _longitude,
                     city: _city,
-                    error: _locationError,
-                    onUseLocation: _useCurrentLocation,
+                    locationService: widget.locationService,
+                    onPinned: _applyPin,
                   ),
                   const SizedBox(height: 12),
                   _Label(strings.depotNeighborhood),
@@ -385,193 +356,6 @@ class _DistributorApplicationScreenState
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// "Use current location" plus what it pinned: the coordinate badge and a small
-/// map preview. A depot that never taps it can still type its address.
-class _LocationPinField extends StatelessWidget {
-  const _LocationPinField({
-    required this.strings,
-    required this.locating,
-    required this.enabled,
-    required this.latitude,
-    required this.longitude,
-    required this.city,
-    required this.error,
-    required this.onUseLocation,
-  });
-
-  final MarketStrings strings;
-  final bool locating;
-  final bool enabled;
-  final double? latitude;
-  final double? longitude;
-  final String city;
-  final String? error;
-  final VoidCallback onUseLocation;
-
-  String get _coordinates =>
-      '${latitude!.toStringAsFixed(4)}, ${longitude!.toStringAsFixed(4)}';
-
-  @override
-  Widget build(BuildContext context) {
-    final pinned = latitude != null && longitude != null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 48,
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            key: const ValueKey('distributor-use-location'),
-            onPressed: enabled && !locating ? onUseLocation : null,
-            icon: locating
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.flame,
-                    ),
-                  )
-                : const Icon(Icons.my_location_rounded, size: 18),
-            label: Text(
-              locating ? strings.pinningLocation : strings.pinLocation,
-            ),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.flame,
-              side: const BorderSide(color: AppColors.flame, width: 1.4),
-              textStyle: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Padding(
-          padding: const EdgeInsets.only(left: 2),
-          child: Text(
-            strings.pinLocationHint,
-            style: const TextStyle(
-              fontSize: 10.5,
-              height: 1.35,
-              fontWeight: FontWeight.w500,
-              color: AppColors.inkFaint,
-            ),
-          ),
-        ),
-        if (pinned) ...[
-          const SizedBox(height: 10),
-          _PinnedLocationBadge(
-            label: strings.locationPinnedLabel,
-            coordinates: _coordinates,
-            note: strings.locationPinnedNote,
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: SizedBox(
-              key: const ValueKey('distributor-location-map'),
-              height: 118,
-              width: double.infinity,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned.fill(
-                    child: MapBackdrop(
-                      cityLabel: city,
-                      neighbourhoodLabels: const [],
-                      showLabels: false,
-                    ),
-                  ),
-                  const Icon(
-                    Icons.location_on_rounded,
-                    size: 36,
-                    color: AppColors.flame,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            error!,
-            key: const ValueKey('distributor-location-error'),
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFFB3261E),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// "Location pinned • 4.0186, 9.2043": the coordinate the application will save.
-class _PinnedLocationBadge extends StatelessWidget {
-  const _PinnedLocationBadge({
-    required this.label,
-    required this.coordinates,
-    required this.note,
-  });
-
-  final String label;
-  final String coordinates;
-  final String note;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('distributor-location-pinned'),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: AppColors.flameSoft,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.check_circle_rounded,
-            size: 17,
-            color: AppColors.flame,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$label • $coordinates',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  note,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    height: 1.3,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.inkMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -123,6 +123,10 @@ class MarketStrings {
         'Pin the depot’s exact spot so nearby customers find you first.',
         'Épinglez l’emplacement exact du dépôt pour être trouvé en priorité par les clients proches.',
       );
+  String get repinLocationHint => _s(
+        'Moved or wrongly pinned? Save the depot’s exact spot again.',
+        'Dépôt déplacé ou mal épinglé ? Enregistrez à nouveau son emplacement exact.',
+      );
   String get locationPinnedLabel => _s('Location pinned', 'Position épinglée');
   String get locationPinnedNote => _s(
         'You can still edit the city, neighbourhood and landmark.',
