@@ -52,8 +52,6 @@ update public.distributors
  where registration_number is not null
    and btrim(registration_number) = '';
 
--- The storefront reads approved depots with their pinned spot, so a customer's
--- nearest-first list can use it without a second round trip.
-create index if not exists distributors_pinned_idx
-  on public.distributors (approval_status, city)
-  where latitude is not null;
+-- No index on the pin: the storefront already fetches approved depots by city
+-- (covered by `distributors_city_approved_idx`) and ranks the distance in the
+-- app, so a second index would only add write cost.
