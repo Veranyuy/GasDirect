@@ -85,6 +85,18 @@ class MarketStrings {
     'Aucun dépôt ne correspond à cette recherche.',
   );
 
+  /// The platform itself has no approved depot: unlike [noDepotHereYet] there
+  /// are no near ones to list below, so the copy must not promise any.
+  String get noDepotsAtAll => _s(
+    'No depot has joined GazDirect yet — check back soon.',
+    'Aucun dépôt n’a encore rejoint GazDirect — revenez bientôt.',
+  );
+  String get marketUnavailable => _s(
+    'The depot list could not be loaded. Check your connection and try again.',
+    'La liste des dépôts n’a pas pu être chargée. Vérifiez votre connexion et réessayez.',
+  );
+  String get retry => _s('Try again', 'Réessayer');
+
   // Home featured adverts ---------------------------------------------------
   String get featuredTitle =>
       _s('Featured distributors', 'Distributeurs sponsorisés');
@@ -226,6 +238,78 @@ class MarketStrings {
   );
   String get openPortal => _s('Open distributor portal', 'Ouvrir l’espace');
 
+  // Distributor onboarding wizard -------------------------------------------
+  String stepOf(int step, int total) =>
+      _s('Step $step of $total', 'Étape $step sur $total');
+  String get stepProfileTitle =>
+      _s('Depot profile & location', 'Profil & emplacement du dépôt');
+  String get stepCylindersTitle =>
+      _s('Gas cylinders & refill prices', 'Bouteilles & prix de recharge');
+  String get stepShopTitle =>
+      _s('Gas equipment & accessories', 'Équipement & accessoires gaz');
+  String get stepZonesTitle =>
+      _s('Delivery zones & fees', 'Zones & frais de livraison');
+  String get stepProfileBody => _s(
+    'Who you are, where customers find you, and the exact spot they measure their distance from.',
+    'Qui vous êtes, où les clients vous trouvent, et le point exact à partir duquel ils mesurent leur distance.',
+  );
+  String get stepCylindersBody => _s(
+    'Tick every cylinder you sell and enter its refill price: this is what customers see in the Market.',
+    'Cochez chaque bouteille vendue et saisissez son prix de recharge : c’est ce que les clients voient dans le Marché.',
+  );
+  String get stepShopBody => _s(
+    'Optional: add the regulators, hoses, burners and other gas parts you sell with the cylinders.',
+    'Facultatif : ajoutez les détendeurs, tuyaux, brûleurs et autres pièces gaz vendus avec les bouteilles.',
+  );
+  String get stepZonesBody => _s(
+    'Add the neighbourhoods you deliver to and the fee you charge. At least one zone is required.',
+    'Ajoutez les quartiers desservis et les frais appliqués. Au moins une zone est requise.',
+  );
+  String cylindersHelp(String select, String price) => _s(
+    'Tap $select, then its $price below.',
+    'Touchez $select, puis son $price ci-dessous.',
+  );
+  String get newCylinderPrice => _s(
+    'New cylinder + gas (FCFA, optional)',
+    'Bouteille neuve + gaz (FCFA, facultatif)',
+  );
+  String get atLeastOneCylinder => _s(
+    'Tick at least one cylinder and enter its refill price.',
+    'Cochez au moins une bouteille et saisissez son prix de recharge.',
+  );
+  String get atLeastOneZone => _s(
+    'Add at least one delivery zone and its fee.',
+    'Ajoutez au moins une zone de livraison et ses frais.',
+  );
+  String get zonePrefill =>
+      _s('Use my neighbourhood', 'Utiliser mon quartier');
+  String get addZone => _s('Add another zone', 'Ajouter une zone');
+  String get removeZone => _s('Remove', 'Retirer');
+  String get continueLabel => _s('Continue', 'Continuer');
+  String get backLabel => _s('Back', 'Retour');
+  String get stepOptional => _s('Optional', 'Facultatif');
+  String get equipmentRegulator =>
+      _s('Regulator / valve head', 'Détendeur / tête de valve');
+  String get equipmentHose => _s('Gas hose pipe', 'Tuyau de gaz');
+  String get equipmentBurner =>
+      _s('Burner / stove head', 'Brûleur / tête de réchaud');
+  String get equipmentClamps => _s('Hose clamps', 'Colliers de serrage');
+  String get equipmentSeals => _s('Seals / washers', 'Joints / rondelles');
+  String get equipmentLeakSpray =>
+      _s('Leak test spray', 'Spray détecteur de fuite');
+  String get setupInvalid => _s(
+    'Check the highlighted step and try again.',
+    'Vérifiez l’étape indiquée et réessayez.',
+  );
+  String newCylinderLine(int price) => _s(
+    'new cylinder + gas: $price FCFA',
+    'bouteille neuve + gaz : $price FCFA',
+  );
+  String get noSubmittedCylinders =>
+      _s('No cylinder submitted.', 'Aucune bouteille soumise.');
+  String get noSubmittedZones =>
+      _s('No delivery zone submitted.', 'Aucune zone de livraison soumise.');
+
   // Distributor portal -----------------------------------------------------
   String get portalTitle => _s('Distributor Portal', 'Espace distributeur');
   String get tabPortalOrders => _s('Orders & Dispatch', 'Commandes');
@@ -337,7 +421,6 @@ class MarketStrings {
     _ => _s('Gas parts', 'Pièces gaz'),
   };
 
-  String get addZone => _s('Add a neighbourhood', 'Ajouter un quartier');
   String get zoneName => _s('Neighbourhood', 'Quartier');
   String get deliveryFee =>
       _s('Delivery fee (FCFA)', 'Frais de livraison (FCFA)');

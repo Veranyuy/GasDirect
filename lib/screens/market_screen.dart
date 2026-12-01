@@ -53,7 +53,10 @@ class _MarketScreenState extends State<MarketScreen> {
     final state = GazScope.of(context);
     final strings = MarketStrings(state.language);
     final listings = state.marketListings;
-    final ranked = state.hasLocationFix;
+    // "Nearest first" is only true when a depot could actually be measured.
+    final hasDistance = listings.any(
+      (listing) => state.distanceTo(listing) != null,
+    );
     final brands = <String>{
       for (final listing in listings) ...listing.depot.brandsCarried,
     }.toList()..sort();
@@ -61,7 +64,9 @@ class _MarketScreenState extends State<MarketScreen> {
       for (final listing in listings)
         if (_matches(listing)) listing,
     ];
-    final nearest = listings.isEmpty ? null : listings.first;
+    final nearest = listings.isEmpty || state.hasLocalDepots
+        ? null
+        : listings.first;
 
     return SafeArea(
       bottom: false,
@@ -84,7 +89,7 @@ class _MarketScreenState extends State<MarketScreen> {
             strings.marketIntro,
             style: AppText.label.copyWith(fontSize: 11, height: 1.3),
           ),
-          if (!state.hasLocalDepots && nearest != null) ...[
+          if (nearest != null) ...[
             const SizedBox(height: 10),
             _NearestNotice(listing: nearest, city: state.city),
           ],
@@ -162,7 +167,7 @@ class _MarketScreenState extends State<MarketScreen> {
                   style: AppText.sectionTitle.copyWith(fontSize: 15),
                 ),
               ),
-              if (ranked)
+              if (hasDistance)
                 MarketChip(
                   key: const ValueKey('depot-nearest-first'),
                   label: strings.nearestFirst,
@@ -172,15 +177,24 @@ class _MarketScreenState extends State<MarketScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          if (state.isLoading && listings.isEmpty)
+          if (state.marketLoading)
             const MarketLoading()
           else if (filtered.isEmpty)
             MarketCard(
               child: MarketEmpty(
                 icon: Icons.storefront_outlined,
-                message: listings.isEmpty
-                    ? strings.noDepotHereYet(state.city)
+                message: !state.marketLoaded
+                    ? strings.marketUnavailable
+                    : listings.isEmpty
+                    ? strings.noDepotsAtAll
                     : strings.noSearchResults,
+                action: state.marketLoaded
+                    ? null
+                    : TextButton(
+                        key: const ValueKey('market-retry'),
+                        onPressed: state.loadMarketplace,
+                        child: Text(strings.retry),
+                      ),
               ),
             )
           else

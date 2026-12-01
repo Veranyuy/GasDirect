@@ -5,6 +5,7 @@ import 'package:gazdirect/data/location_service.dart';
 import 'package:gazdirect/l10n/gaz_strings.dart';
 import 'package:gazdirect/l10n/market_strings.dart';
 import 'package:gazdirect/models/delivery_zone.dart';
+import 'package:gazdirect/models/distributor.dart';
 import 'package:gazdirect/models/location.dart';
 import 'package:gazdirect/screens/distributor_application_screen.dart';
 import 'package:gazdirect/state/app_state.dart';
@@ -13,8 +14,7 @@ import 'package:gazdirect/utils/pinned_address.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Molyko, Buea: a fix the demo zones know.
-const LocationFix _molykoFix =
-    LocationFix(latitude: 4.1480, longitude: 9.2930);
+const LocationFix _molykoFix = LocationFix(latitude: 4.1480, longitude: 9.2930);
 
 class _FixedLocation implements LocationService {
   const _FixedLocation(this.fix);
@@ -63,6 +63,27 @@ AppState _applyingState() {
 String _fieldText(WidgetTester tester, String key) =>
     tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
 
+Future<void> _next(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('wizard-next')));
+  await tester.pumpAndSettle();
+}
+
+/// Ticks Tradex 12.5 kg and prices its refill, which the cylinder step needs
+/// before it may continue.
+Future<void> _pickCylinder(WidgetTester tester) async {
+  final cylinder = find.byKey(const ValueKey('cyl-tradex-12-5'));
+  await tester.ensureVisible(cylinder);
+  await tester.pumpAndSettle();
+  await tester.tap(cylinder);
+  await tester.pumpAndSettle();
+  await tester.enterText(
+    find.byKey(const ValueKey('cyl-refill-tradex-12-5')),
+    '7900',
+  );
+}
+
+/// Everything the wizard requires: the profile, one priced cylinder and one
+/// delivery zone, so the registration is complete and ready to sell.
 Future<void> _fillRequiredFields(WidgetTester tester) async {
   await tester.enterText(
     find.byKey(const ValueKey('distributor-business')),
@@ -72,13 +93,19 @@ Future<void> _fillRequiredFields(WidgetTester tester) async {
     find.byKey(const ValueKey('distributor-phone')),
     '677451823',
   );
+  await _next(tester);
+  await _pickCylinder(tester);
+  await _next(tester);
+  // The equipment step is optional.
+  await _next(tester);
+  await tester.enterText(
+    find.byKey(const ValueKey('zone-neighborhood-0')),
+    'Molyko',
+  );
+  await tester.enterText(find.byKey(const ValueKey('zone-fee-0')), '800');
 }
 
 Future<void> _submit(WidgetTester tester) async {
-  await tester.ensureVisible(
-    find.byKey(const ValueKey('submit-distributor')),
-  );
-  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('submit-distributor')));
   await tester.pumpAndSettle();
 }
@@ -90,10 +117,7 @@ void main() {
     test('the typed city is kept when the fix is near it', () {
       // A fix on Tiko's centre is still read as Buea, the city already chosen,
       // so a depot on a town border is never renamed under the owner.
-      expect(
-        cityForPin(4.0750, 9.3600, preferred: 'Buea'),
-        'Buea',
-      );
+      expect(cityForPin(4.0750, 9.3600, preferred: 'Buea'), 'Buea');
     });
 
     test('a fix in another region names the nearest shortlisted town', () {
@@ -125,8 +149,9 @@ void main() {
   });
 
   group('distributor registration', () {
-    testWidgets('pins the live location and saves it, without a tax ID',
-        (tester) async {
+    testWidgets('pins the live location and saves it, without a tax ID', (
+      tester,
+    ) async {
       final state = _applyingState();
       await _pump(
         tester,
@@ -137,8 +162,10 @@ void main() {
         ),
       );
 
-      expect(find.byKey(const ValueKey('distributor-location-pinned')),
-          findsNothing);
+      expect(
+        find.byKey(const ValueKey('distributor-location-pinned')),
+        findsNothing,
+      );
 
       await tester.tap(find.byKey(const ValueKey('distributor-use-location')));
       await tester.pumpAndSettle();
@@ -158,8 +185,8 @@ void main() {
       expect(find.text('Buea'), findsOneWidget);
       expect(_fieldText(tester, 'distributor-neighborhood'), 'Molyko');
 
-      await _fillRequiredFields(tester);
       expect(_fieldText(tester, 'distributor-registration'), isEmpty);
+      await _fillRequiredFields(tester);
       await _submit(tester);
 
       final depot = state.myDistributor!;
@@ -169,10 +196,14 @@ void main() {
       expect(depot.longitude, closeTo(9.2930, 0.0001));
       // No NIU / RCCM typed: the application still lands, with no tax ID.
       expect(depot.registrationNumber, isNull);
+      // The storefront configured on the wizard lands with the application.
+      expect(depot.approvalStatus, DistributorApproval.pending);
+      expect(depot.brandsCarried, contains('Tradex'));
     });
 
-    testWidgets('typed text and a provided tax ID survive the pin',
-        (tester) async {
+    testWidgets('typed text and a provided tax ID survive the pin', (
+      tester,
+    ) async {
       final state = _applyingState();
       await _pump(
         tester,
@@ -207,8 +238,9 @@ void main() {
       expect(state.myDistributor!.latitude, closeTo(4.1480, 0.0001));
     });
 
-    testWidgets('a refused GPS fix explains itself and keeps the form usable',
-        (tester) async {
+    testWidgets('a refused GPS fix explains itself and keeps the form usable', (
+      tester,
+    ) async {
       final state = _applyingState();
       await _pump(
         tester,
@@ -232,11 +264,11 @@ void main() {
       );
 
       // Typing the address by hand still submits, with no pin saved.
-      await _fillRequiredFields(tester);
       await tester.enterText(
         find.byKey(const ValueKey('distributor-neighborhood')),
         'Molyko',
       );
+      await _fillRequiredFields(tester);
       await _submit(tester);
 
       expect(state.myDistributor, isNotNull);

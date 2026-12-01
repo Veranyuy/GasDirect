@@ -203,7 +203,8 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 /// Paid placements on Home, plus the closest depot elsewhere when the selected
-/// city has none, and the way into the full Market.
+/// city has none, an explanation while the platform is empty, and the way into
+/// the full Market.
 class _HomeDepots extends StatelessWidget {
   const _HomeDepots();
 
@@ -246,6 +247,19 @@ class _HomeDepots extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: _NearestDepotCard(listing: nearest),
+          ),
+        // A bare CTA would leave the page saying nothing about why it is empty.
+        if (!state.marketLoading && state.approvedDepotCount == 0)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: MarketCard(
+              child: MarketEmpty(
+                icon: Icons.storefront_outlined,
+                message: state.marketLoaded
+                    ? strings.noDepotsAtAll
+                    : strings.marketUnavailable,
+              ),
+            ),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),

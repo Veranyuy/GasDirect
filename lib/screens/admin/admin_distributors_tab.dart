@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/market_strings.dart';
+import '../../models/delivery_zone.dart';
 import '../../models/distributor.dart';
+import '../../models/gas_product.dart';
+import '../../models/shop_item.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/admin/admin_ui.dart';
@@ -145,35 +148,43 @@ class _AdminDistributorsTabState extends State<AdminDistributorsTab> {
     }
   }
 
-  /// Everything the depot submitted, the owner behind it, and the verdict and
+  /// Everything the depot submitted — its priced cylinders, any gas equipment
+  /// and its delivery zones — plus the owner behind it and the verdict and
   /// Featured controls, in one sheet opened before approving or rejecting.
   Future<void> _openDetails(Distributor depot) async {
     final api = GazScope.of(context).distributorApi;
     var emails = const <String, String>{};
-    int? cylinders;
-    int? zones;
+    var cylinders = const <GasProduct>[];
+    var shopItems = const <ShopItem>[];
+    var zones = const <DeliveryZone>[];
     try {
       emails = await api.ownerEmails();
     } catch (_) {
       // The sheet opens without the owner's email.
     }
     try {
-      cylinders = (await api.products(depot.id)).length;
+      cylinders = await api.products(depot.id);
     } catch (_) {
-      // Not readable for this depot; the row shows a dash.
+      // Not readable for this depot; the section shows nothing submitted.
     }
     try {
-      zones = (await api.zones(depot.id)).length;
+      shopItems = await api.shopItems(depot.id);
     } catch (_) {
-      // Not readable for this depot; the row shows a dash.
+      // Not readable for this depot; the section shows nothing submitted.
+    }
+    try {
+      zones = await api.zones(depot.id);
+    } catch (_) {
+      // Not readable for this depot; the section shows nothing submitted.
     }
     if (!mounted) return;
     await showDistributorDetails(
       context,
       depot: depot,
       ownerEmail: emails[depot.id],
-      cylinderCount: cylinders,
-      zoneCount: zones,
+      cylinders: cylinders,
+      shopItems: shopItems,
+      zones: zones,
       onChanged: (updated) async {
         if (!mounted) return;
         await GazScope.of(context).refreshDistributor();

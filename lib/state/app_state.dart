@@ -30,6 +30,7 @@ import '../models/cash_reconciliation.dart';
 import '../models/delivery_zone.dart';
 import '../models/depot_listing.dart';
 import '../models/distributor.dart';
+import '../models/distributor_setup.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
 import '../models/order_alert.dart';
@@ -592,6 +593,10 @@ class AppState extends ChangeNotifier {
   /// storefront can be scoped to the selected city.
   bool _marketLoaded = false;
 
+  /// True while a depot read is in flight, so the Market shows its spinner
+  /// instead of claiming there is no depot here yet.
+  bool _marketLoading = false;
+
   /// The gateway the distributor portal and the platform console call.
   DistributorGateway get distributorApi => _market;
 
@@ -624,31 +629,36 @@ class AppState extends ChangeNotifier {
 
   /// The same depots as the storefront cards show them: closest first once the
   /// customer's location is known, alphabetical otherwise.
-  List<DepotListing> get depotListings {
-    final scoped = [
+  List<DepotListing> get depotListings => rankDepotListings(
+    [
       for (final listing in _listings)
         if (listing.depot.isApproved && listing.depot.city == _selectedCity)
           listing,
-    ];
-    return rankDepotsByDistance(
-      scoped,
-      latitude: hasLocationFix ? customerLatitude : null,
-      longitude: hasLocationFix ? customerLongitude : null,
-    );
-  }
+    ],
+    latitude: customerPoint?.latitude,
+    longitude: customerPoint?.longitude,
+  );
 
   /// Every approved depot on the platform, nearest first once the customer's
   /// position is known. The Market tab lists all of them, so a city with no
   /// depot of its own still sees the closest ones elsewhere.
-  List<DepotListing> get marketListings => rankMarketListings(
+  List<DepotListing> get marketListings => rankDepotListings(
     [
       for (final listing in _listings)
         if (listing.depot.isApproved) listing,
     ],
-    latitude: hasLocationFix ? customerLatitude : null,
-    longitude: hasLocationFix ? customerLongitude : null,
+    latitude: customerPoint?.latitude,
+    longitude: customerPoint?.longitude,
     homeCity: _selectedCity,
   );
+
+  /// True while the depot list is being read, so the empty states never claim
+  /// there is no depot while one is still on its way.
+  bool get marketLoading => _marketLoading;
+
+  /// False before the first successful read, or when the last one failed; the
+  /// Market offers a retry instead of saying the city has no depot.
+  bool get marketLoaded => _marketLoaded;
 
   /// Paid placements shown on Home, nearest first.
   List<DepotListing> get featuredListings => [
@@ -664,14 +674,12 @@ class AppState extends ChangeNotifier {
   int get approvedDepotCount =>
       _listings.where((listing) => listing.depot.isApproved).length;
 
-  /// The closest approved depot, offered when the selected city has none.
+  /// The closest approved depot, offered when the selected city has none. The
+  /// ranking already puts measurable depots first, so the head of the list is
+  /// the nearest one (or the first alphabetical before a fix).
   DepotListing? get nearestAvailableDepot {
     final ranked = marketListings;
-    if (ranked.isEmpty) return null;
-    for (final listing in ranked) {
-      if (distanceTo(listing) != null) return listing;
-    }
-    return ranked.first;
+    return ranked.isEmpty ? null : ranked.first;
   }
 
   /// Home points at the nearest depot elsewhere when the selected city has no
@@ -679,11 +687,21 @@ class AppState extends ChangeNotifier {
   bool get shouldSurfaceNearestElsewhere =>
       _marketLoaded && (!hasLocalDepots || approvedDepotCount == 1);
 
+  /// The customer's coordinates when they may be measured from: a device fix
+  /// or a confirmed pin, never the 0,0 placeholder a city switch leaves.
+  ({double latitude, double longitude})? get customerPoint {
+    if (!hasLocationFix) return null;
+    final point = (latitude: customerLatitude, longitude: customerLongitude);
+    return point.latitude == 0 && point.longitude == 0 ? null : point;
+  }
+
   /// Straight-line kilometres from the customer to [listing]'s nearest point,
   /// or null until their position is known.
-  double? distanceTo(DepotListing listing) => hasLocationFix
-      ? listing.distanceKmFrom(customerLatitude, customerLongitude)
-      : null;
+  double? distanceTo(DepotListing listing) {
+    final point = customerPoint;
+    if (point == null) return null;
+    return listing.distanceKmFrom(point.latitude, point.longitude);
+  }
 
   /// Approved depots currently accepting orders in [city].
   List<Distributor> get openDistributors => [
@@ -752,6 +770,8 @@ class AppState extends ChangeNotifier {
 
   /// Reads every approved depot and restores the remembered city.
   Future<void> loadMarketplace() async {
+    _marketLoading = true;
+    notifyListeners();
     try {
       _listings = await _bounded(_market.listings());
       _allDistributors = [for (final listing in _listings) listing.depot];
@@ -761,6 +781,8 @@ class AppState extends ChangeNotifier {
       _syncZoneToDistributor();
     } catch (error) {
       debugPrint('GazDirect: distributors unavailable ($error)');
+    } finally {
+      _marketLoading = false;
     }
     await loadDistributorProfile();
     notifyListeners();
@@ -777,8 +799,10 @@ class AppState extends ChangeNotifier {
     _cart.clear();
     _accessoriesOnly = false;
     // A gate, pin and landmark belong to the city they were dropped in;
-    // carrying them over would bill the new city with the old one's zone.
-    _clearLocation();
+    // carrying them over would bill the new city with the old one's zone. A
+    // device fix is where the customer stands, so it stays and keeps the
+    // Market's distances meaningful.
+    _clearAddress();
     _selectedDistributorId = selectedDistributor?.id;
     _syncZoneToDistributor();
     notifyListeners();
@@ -802,7 +826,7 @@ class AppState extends ChangeNotifier {
       _cart.clear();
       _accessoriesOnly = false;
     }
-    if (depot.city != _selectedCity) _clearLocation();
+    if (depot.city != _selectedCity) _clearAddress();
     _selectedCity = depot.city;
     _selectedDistributorId = depot.id;
     _selectedProductId = null;
@@ -825,19 +849,23 @@ class AppState extends ChangeNotifier {
     _zoneName = zone.name;
     _latitude = zone.latitude;
     _longitude = zone.longitude;
-    // A zone centre is a fallback address, not the customer's position.
+    // A zone centre is a fallback address, not the customer's position, so
+    // only a device fix keeps distances on.
     _locationConfirmed = false;
-    _fixLatitude = null;
-    _fixLongitude = null;
   }
 
-  /// Drops the delivery details that belonged to the previous city.
-  void _clearLocation() {
+  /// Drops the delivery address that belonged to the previous city.
+  void _clearAddress() {
     _zoneName = '';
     _landmark = '';
     _latitude = 0;
     _longitude = 0;
     _locationConfirmed = false;
+  }
+
+  /// Drops the address and the device fix, e.g. when the account is deleted.
+  void _clearLocation() {
+    _clearAddress();
     _fixLatitude = null;
     _fixLongitude = null;
   }
@@ -882,16 +910,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Throws [DistributorException]; the form translates the reason.
+  /// Throws [DistributorException]; the wizard translates the reason.
   ///
-  /// [photoBytes] is the shop-front photo picked on the form. It uploads as soon
-  /// as the row exists, so a saved application keeps it; a failed upload leaves
-  /// the application standing instead of failing the submission.
+  /// [setup] carries the cylinders, equipment and delivery zones configured on
+  /// the wizard; they land with the depot in one transaction, so an approved
+  /// depot needs no extra setup step. [photoBytes] is the shop-front photo
+  /// picked on the form: it uploads as soon as the row exists, so a saved
+  /// application keeps it, and a failed upload leaves the application standing
+  /// instead of failing the submission.
   Future<Distributor> applyAsDistributor(
     DistributorApplication application, {
+    required DistributorSetup setup,
     Uint8List? photoBytes,
   }) async {
-    var depot = await _bounded(_market.apply(application));
+    final registration = await _bounded(_market.apply(application, setup));
+    var depot = registration.depot;
     if (photoBytes != null && photoBytes.isNotEmpty) {
       try {
         depot = await _saveDepotPhoto(depot, photoBytes);
@@ -899,6 +932,7 @@ class AppState extends ChangeNotifier {
         debugPrint('GazDirect: depot photo not uploaded ($error)');
       }
     }
+    await _saveSetupShopPhotos(depot, setup, registration.shopItemIds);
     _distributorLoaded = true;
     _watchDepotInbox();
     // Refresh the shelf first: it reloads the owner's profile too, and this
@@ -907,6 +941,44 @@ class AppState extends ChangeNotifier {
     _myDistributor = depot;
     notifyListeners();
     return depot;
+  }
+
+  /// Attaches the photos picked for the accessories to the rows the
+  /// registration just created. Best-effort, like the depot photo: a failed
+  /// upload keeps the accessory, and photos upload only into this depot's own
+  /// folder, which the storage policy allows for a pending depot.
+  Future<void> _saveSetupShopPhotos(
+    Distributor depot,
+    DistributorSetup setup,
+    List<String> shopItemIds,
+  ) async {
+    for (var index = 0; index < setup.shopItems.length; index++) {
+      final item = setup.shopItems[index];
+      final bytes = item.photoBytes;
+      if (bytes == null || bytes.isEmpty || index >= shopItemIds.length) {
+        continue;
+      }
+      try {
+        final url = await _bounded(
+          _market.uploadShopImage(distributorId: depot.id, bytes: bytes),
+        );
+        await _bounded(
+          _market.saveShopItem(
+            id: shopItemIds[index],
+            distributorId: depot.id,
+            nameEn: item.nameEn,
+            nameFr: item.nameFr,
+            category: item.category,
+            priceFcfa: item.priceFcfa,
+            stockQty: item.stockQty,
+            isAvailable: item.stockQty > 0,
+            imageUrl: url,
+          ),
+        );
+      } catch (error) {
+        debugPrint('GazDirect: accessory photo not uploaded ($error)');
+      }
+    }
   }
 
   /// Uploads a new shop-front photo, points `logo_url` at it and removes the

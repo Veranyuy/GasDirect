@@ -12,6 +12,7 @@ import 'package:gazdirect/l10n/market_strings.dart';
 import 'package:gazdirect/models/delivery_zone.dart';
 import 'package:gazdirect/models/depot_listing.dart';
 import 'package:gazdirect/models/distributor.dart';
+import 'package:gazdirect/models/distributor_setup.dart';
 import 'package:gazdirect/models/gas_product.dart';
 import 'package:gazdirect/models/order.dart';
 import 'package:gazdirect/models/shop_item.dart';
@@ -64,6 +65,47 @@ Future<void> _pump(WidgetTester tester, AppState state, Widget screen) async {
   await tester.pumpAndSettle();
 }
 
+/// The one cylinder and zone every direct registration in this file sends, so
+/// the depot is ready to sell the moment the platform owner approves it.
+DistributorSetup _setupPayload() => const DistributorSetup(
+  cylinders: [
+    SetupCylinder(brand: 'Tradex', sizeKg: 12.5, refillPriceFcfa: 7900),
+  ],
+  zones: [SetupZone(neighborhood: 'Molyko', feeFcfa: 800)],
+);
+
+/// Taps a wizard control, scrolling it into view first.
+Future<void> _tapKey(WidgetTester tester, String key) async {
+  final target = find.byKey(ValueKey(key));
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _next(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('wizard-next')));
+  await tester.pumpAndSettle();
+}
+
+/// Walks the wizard past the profile: a priced Tradex 12.5 kg refill and one
+/// Molyko delivery zone, which registration requires before it may submit.
+Future<void> _fillSetup(WidgetTester tester) async {
+  await _next(tester);
+  await _tapKey(tester, 'cyl-tradex-12-5');
+  await tester.enterText(
+    find.byKey(const ValueKey('cyl-refill-tradex-12-5')),
+    '7900',
+  );
+  await _next(tester);
+  await _next(tester);
+  await tester.enterText(
+    find.byKey(const ValueKey('zone-neighborhood-0')),
+    'Molyko',
+  );
+  await tester.enterText(find.byKey(const ValueKey('zone-fee-0')), '800');
+}
+
 Distributor _depot({
   required String id,
   required String name,
@@ -98,7 +140,7 @@ void main() {
       final far = _listing(_depot(id: 'b', name: 'Bravo Gas'), 4.20, 9.80);
       final unknown = _listing(_depot(id: 'c', name: 'Alpha Gas'), null, null);
 
-      final ranked = rankDepotsByDistance(
+      final ranked = rankDepotListings(
         [unknown, far, near],
         latitude: 4.051,
         longitude: 9.701,
@@ -115,7 +157,32 @@ void main() {
       final far = _listing(_depot(id: 'b', name: 'Bravo Gas'), 4.20, 9.80);
       final unknown = _listing(_depot(id: 'c', name: 'Alpha Gas'), null, null);
 
-      final ranked = rankDepotsByDistance([near, far, unknown]);
+      final ranked = rankDepotListings([near, far, unknown]);
+
+      expect(
+        [for (final listing in ranked) listing.depot.businessName],
+        ['Alpha Gas', 'Bravo Gas', 'Zeta Gas'],
+      );
+    });
+
+    test('without a fix the browsing city leads, then alphabetical', () {
+      final douala = _listing(
+        _depot(id: 'a', name: 'Zeta Gas', city: 'Douala'),
+        4.05,
+        9.70,
+      );
+      final buea = _listing(
+        _depot(id: 'b', name: 'Alpha Gas', city: 'Buea'),
+        4.15,
+        9.29,
+      );
+      final limbe = _listing(
+        _depot(id: 'c', name: 'Bravo Gas', city: 'Limbe'),
+        4.02,
+        9.21,
+      );
+
+      final ranked = rankDepotListings([douala, limbe, buea], homeCity: 'Buea');
 
       expect(
         [for (final listing in ranked) listing.depot.businessName],
@@ -286,14 +353,11 @@ void main() {
       find.byKey(const ValueKey('distributor-phone')),
       '677451823',
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('pick-depot-photo')));
-    await tester.tap(find.byKey(const ValueKey('pick-depot-photo')));
-    await tester.pumpAndSettle();
+    await _tapKey(tester, 'pick-depot-photo');
     expect(find.byKey(const ValueKey('depot-photo-preview')), findsOneWidget);
 
-    // The form is longer than the viewport; scroll its list to the button.
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
-    await tester.pumpAndSettle();
+    // The wizard then needs a priced cylinder and a delivery zone.
+    await _fillSetup(tester);
     await tester.tap(find.byKey(const ValueKey('submit-distributor')));
     await tester.pumpAndSettle();
 
@@ -333,6 +397,7 @@ void main() {
         phone: '677451823',
         registrationNumber: 'RC/BUEA/2026-1',
       ),
+      setup: _setupPayload(),
       photoBytes: photo,
     );
     final first = applied.logoUrl!;
@@ -367,6 +432,7 @@ void main() {
         phone: '677451823',
         registrationNumber: 'RC/BUEA/2026-1',
       ),
+      setup: _setupPayload(),
       photoBytes: photo,
     );
     final first = applied.logoUrl!;

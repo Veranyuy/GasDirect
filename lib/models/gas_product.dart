@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-
 /// Row shape for the `gas_products` table.
 class GasProduct {
   const GasProduct({
@@ -10,6 +9,7 @@ class GasProduct {
     required this.priceFcfa,
     required this.accentValue,
     required this.cylinderValue,
+    this.newCylinderPriceFcfa,
     this.isLastOrdered = false,
     this.isAvailable = true,
     this.distributorId = '',
@@ -22,6 +22,10 @@ class GasProduct {
   final String brand;
   final double sizeKg;
   final int priceFcfa;
+
+  /// `gas_products.new_cylinder_price_fcfa`: what a brand-new cylinder plus
+  /// gas costs, or null when the depot only refills.
+  final int? newCylinderPriceFcfa;
 
   /// Hex ARGB ints, so the model stays plain data for Supabase.
   final int accentValue;
@@ -45,40 +49,47 @@ class GasProduct {
   String get title => '$brand ($sizeLabel)';
 
   factory GasProduct.fromJson(Map<String, dynamic> json) => GasProduct(
-        id: json['id'] as String,
-        brand: json['brand'] as String,
-        sizeKg: (json['size_kg'] as num).toDouble(),
-        priceFcfa: (json['price_fcfa'] as num).toInt(),
-        accentValue: json['accent_color'] as int? ?? 0xFFFF5A1F,
-        cylinderValue: json['cylinder_color'] as int? ?? 0xFF1C6DD0,
-        isLastOrdered: json['is_last_ordered'] as bool? ?? false,
-        isAvailable: json['is_available'] as bool? ?? true,
-        distributorId: json['distributor_id'] as String? ?? '',
-      );
+    id: json['id'] as String,
+    brand: json['brand'] as String,
+    sizeKg: (json['size_kg'] as num).toDouble(),
+    priceFcfa: (json['price_fcfa'] as num).toInt(),
+    newCylinderPriceFcfa: (json['new_cylinder_price_fcfa'] as num?)?.toInt(),
+    accentValue: json['accent_color'] as int? ?? 0xFFFF5A1F,
+    cylinderValue: json['cylinder_color'] as int? ?? 0xFF1C6DD0,
+    isLastOrdered: json['is_last_ordered'] as bool? ?? false,
+    isAvailable: json['is_available'] as bool? ?? true,
+    distributorId: json['distributor_id'] as String? ?? '',
+  );
 
-  GasProduct copyWith({int? priceFcfa, bool? isAvailable}) => GasProduct(
-        id: id,
-        brand: brand,
-        sizeKg: sizeKg,
-        priceFcfa: priceFcfa ?? this.priceFcfa,
-        accentValue: accentValue,
-        cylinderValue: cylinderValue,
-        isLastOrdered: isLastOrdered,
-        isAvailable: isAvailable ?? this.isAvailable,
-        distributorId: distributorId,
-      );
+  GasProduct copyWith({
+    int? priceFcfa,
+    bool? isAvailable,
+    int? newCylinderPriceFcfa,
+  }) => GasProduct(
+    id: id,
+    brand: brand,
+    sizeKg: sizeKg,
+    priceFcfa: priceFcfa ?? this.priceFcfa,
+    accentValue: accentValue,
+    cylinderValue: cylinderValue,
+    newCylinderPriceFcfa: newCylinderPriceFcfa ?? this.newCylinderPriceFcfa,
+    isLastOrdered: isLastOrdered,
+    isAvailable: isAvailable ?? this.isAvailable,
+    distributorId: distributorId,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'brand': brand,
-        'size_kg': sizeKg,
-        'price_fcfa': priceFcfa,
-        'accent_color': accentValue,
-        'cylinder_color': cylinderValue,
-        'is_last_ordered': isLastOrdered,
-        'is_available': isAvailable,
-        'distributor_id': distributorId,
-      };
+    'id': id,
+    'brand': brand,
+    'size_kg': sizeKg,
+    'price_fcfa': priceFcfa,
+    'new_cylinder_price_fcfa': newCylinderPriceFcfa,
+    'accent_color': accentValue,
+    'cylinder_color': cylinderValue,
+    'is_last_ordered': isLastOrdered,
+    'is_available': isAvailable,
+    'distributor_id': distributorId,
+  };
 }
 
 const List<GasProduct> demoProducts = [

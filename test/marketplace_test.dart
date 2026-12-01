@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gazdirect/data/auth_service.dart';
 import 'package:gazdirect/data/distributor_service.dart';
 import 'package:gazdirect/models/distributor.dart';
+import 'package:gazdirect/models/distributor_setup.dart';
 import 'package:gazdirect/models/order.dart';
 import 'package:gazdirect/models/payment_method.dart';
 import 'package:gazdirect/models/payment_status.dart';
@@ -10,24 +11,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// An order fulfilled by [distributorId], ready for the dispatch flow.
 Order _order({String distributorId = 'dep-buea'}) => Order(
-      id: 'order-1',
-      productId: 'gas-1',
-      brand: 'Tradex',
-      sizeKg: 12.5,
-      quantity: 1,
-      unitPriceFcfa: 8500,
-      deliveryFeeFcfa: 800,
-      zoneName: 'Molyko, Buea',
-      landmark: 'Opposite the university gate',
-      latitude: 4.1480,
-      longitude: 9.2930,
-      paymentMethod: PaymentMethod.cashOnDelivery,
-      status: OrderStatus.confirmed,
-      createdAt: DateTime(2026, 11, 28, 9),
-      city: 'Buea',
-      rawStatus: 'confirming',
-      distributorId: distributorId,
-    );
+  id: 'order-1',
+  productId: 'gas-1',
+  brand: 'Tradex',
+  sizeKg: 12.5,
+  quantity: 1,
+  unitPriceFcfa: 8500,
+  deliveryFeeFcfa: 800,
+  zoneName: 'Molyko, Buea',
+  landmark: 'Opposite the university gate',
+  latitude: 4.1480,
+  longitude: 9.2930,
+  paymentMethod: PaymentMethod.cashOnDelivery,
+  status: OrderStatus.confirmed,
+  createdAt: DateTime(2026, 11, 28, 9),
+  city: 'Buea',
+  rawStatus: 'confirming',
+  distributorId: distributorId,
+);
 
 DistributorApplication _application({String city = 'Douala'}) =>
     const DistributorApplication(
@@ -39,6 +40,15 @@ DistributorApplication _application({String city = 'Douala'}) =>
       registrationNumber: 'NIU-2026-114',
       brandsCarried: ['Total', 'Bocom'],
     ).copyWithCity(city);
+
+/// The storefront every registration in this file configures: one priced
+/// cylinder and one delivery zone, so the depot is ready to sell on approval.
+DistributorSetup _setup() => const DistributorSetup(
+  cylinders: [
+    SetupCylinder(brand: 'Total', sizeKg: 12.5, refillPriceFcfa: 7900),
+  ],
+  zones: [SetupZone(neighborhood: 'Bonapriso', feeFcfa: 1500)],
+);
 
 /// Accepts any valid pair, so a test can reach the signed-in owner paths
 /// without a Supabase session.
@@ -78,14 +88,14 @@ class _OwnerAuth extends AuthGateway {
 /// Small helper so the application helper stays const-friendly.
 extension on DistributorApplication {
   DistributorApplication copyWithCity(String city) => DistributorApplication(
-        businessName: businessName,
-        city: city,
-        neighborhood: neighborhood,
-        depotAddress: depotAddress,
-        phone: phone,
-        registrationNumber: registrationNumber,
-        brandsCarried: brandsCarried,
-      );
+    businessName: businessName,
+    city: city,
+    neighborhood: neighborhood,
+    depotAddress: depotAddress,
+    phone: phone,
+    registrationNumber: registrationNumber,
+    brandsCarried: brandsCarried,
+  );
 }
 
 void main() {
@@ -96,10 +106,12 @@ void main() {
       final market = MockDistributorGateway();
       final all = await market.approved();
       expect(all, hasLength(4));
-      expect(
-        all.map((depot) => depot.city).toSet(),
-        {'Buea', 'Limbe', 'Douala', 'Yaoundé'},
-      );
+      expect(all.map((depot) => depot.city).toSet(), {
+        'Buea',
+        'Limbe',
+        'Douala',
+        'Yaoundé',
+      });
 
       final douala = await market.approved(city: 'Douala');
       expect(douala.single.businessName, 'Akwa Gas Point');
@@ -143,7 +155,10 @@ void main() {
       final market = MockDistributorGateway(ownerDistributorId: null);
       final state = AppState(market: market, demoMode: false);
 
-      final depot = await state.applyAsDistributor(_application());
+      final depot = await state.applyAsDistributor(
+        _application(),
+        setup: _setup(),
+      );
       expect(depot.approvalStatus, DistributorApproval.pending);
       expect(depot.isApproved, isFalse);
       expect(depot.commissionRate, closeTo(0.05, 1e-9));
@@ -153,7 +168,7 @@ void main() {
 
       // One application per account, like the unique owner column.
       await expectLater(
-        market.apply(_application(city: 'Buea')),
+        market.apply(_application(city: 'Buea'), _setup()),
         throwsA(
           isA<DistributorException>().having(
             (error) => error.failure,
@@ -166,7 +181,7 @@ void main() {
 
     test('super-admin approval opens the depot to customers', () async {
       final market = MockDistributorGateway(ownerDistributorId: null);
-      final depot = await market.apply(_application());
+      final depot = (await market.apply(_application(), _setup())).depot;
       expect(await market.approved(city: 'Douala'), hasLength(1));
 
       final rejected = await market.setApproval(
@@ -284,7 +299,10 @@ void main() {
 
       final own = await market.products('dep-buea');
       expect(own, isNotEmpty);
-      expect(own.every((product) => product.distributorId == 'dep-buea'), isTrue);
+      expect(
+        own.every((product) => product.distributorId == 'dep-buea'),
+        isTrue,
+      );
       expect(await market.orders('dep-buea'), isEmpty);
     });
 
@@ -371,61 +389,62 @@ void main() {
   });
 
   group('dispatch and earnings', () {
-    test('owner assigns a phone-call rider and completes the delivery',
-        () async {
-      final market = MockDistributorGateway(
-        isPlatformAdmin: false,
-        orders: [_order()],
-      );
-      final order = (await market.orders('dep-buea')).single;
+    test(
+      'owner assigns a phone-call rider and completes the delivery',
+      () async {
+        final market = MockDistributorGateway(
+          isPlatformAdmin: false,
+          orders: [_order()],
+        );
+        final order = (await market.orders('dep-buea')).single;
 
-      final rider = await market.saveRider(
-        distributorId: 'dep-buea',
-        name: 'Ibrahim S.',
-        phone: '677001122',
-        plate: 'SW 100 AA',
-        city: 'Buea',
-        usesApp: false,
-      );
+        final rider = await market.saveRider(
+          distributorId: 'dep-buea',
+          name: 'Ibrahim S.',
+          phone: '677001122',
+          plate: 'SW 100 AA',
+          city: 'Buea',
+          usesApp: false,
+        );
 
-      final assigned = await market.assignRider(order, rider);
-      expect(assigned.riderId, rider.id);
-      expect(assigned.isTracked, isFalse);
+        final assigned = await market.assignRider(order, rider);
+        expect(assigned.riderId, rider.id);
+        expect(assigned.isTracked, isFalse);
 
-      final done = await market.completeOrder(assigned);
-      expect(done.status, OrderStatus.delivered);
-      expect(done.paymentStatus, PaymentStatus.paid);
-      expect(
-        (await market.orders('dep-buea')).single.status,
-        OrderStatus.delivered,
-      );
-    });
+        final done = await market.completeOrder(assigned);
+        expect(done.status, OrderStatus.delivered);
+        expect(done.paymentStatus, PaymentStatus.paid);
+        expect(
+          (await market.orders('dep-buea')).single.status,
+          OrderStatus.delivered,
+        );
+      },
+    );
 
-    test('platform analytics count GMV and commission per city and depot',
-        () async {
-      final market = MockDistributorGateway(
-        isPlatformAdmin: true,
-        orders: [_order()],
-      );
-      final order = (await market.orders('dep-buea')).single;
-      final done = await market.completeOrder(order);
-      expect(done.status, OrderStatus.delivered);
+    test(
+      'platform analytics count GMV and commission per city and depot',
+      () async {
+        final market = MockDistributorGateway(
+          isPlatformAdmin: true,
+          orders: [_order()],
+        );
+        final order = (await market.orders('dep-buea')).single;
+        final done = await market.completeOrder(order);
+        expect(done.status, OrderStatus.delivered);
 
-      final rows = await market.analytics();
-      final platform = rows.firstWhere((row) => row.isPlatform);
-      expect(platform.ordersCount, 1);
-      expect(platform.gmvFcfa, order.totalFcfa);
-      expect(
-        platform.commissionFcfa,
-        (order.totalFcfa * 0.05).round(),
-      );
+        final rows = await market.analytics();
+        final platform = rows.firstWhere((row) => row.isPlatform);
+        expect(platform.ordersCount, 1);
+        expect(platform.gmvFcfa, order.totalFcfa);
+        expect(platform.commissionFcfa, (order.totalFcfa * 0.05).round());
 
-      final buea = rows.firstWhere((row) => row.isCity && row.city == 'Buea');
-      expect(buea.commissionFcfa, platform.commissionFcfa);
-      final depot = rows.firstWhere(
-        (row) => row.isDistributor && row.distributorId == 'dep-buea',
-      );
-      expect(depot.gmvFcfa, order.totalFcfa);
-    });
+        final buea = rows.firstWhere((row) => row.isCity && row.city == 'Buea');
+        expect(buea.commissionFcfa, platform.commissionFcfa);
+        final depot = rows.firstWhere(
+          (row) => row.isDistributor && row.distributorId == 'dep-buea',
+        );
+        expect(depot.gmvFcfa, order.totalFcfa);
+      },
+    );
   });
 }

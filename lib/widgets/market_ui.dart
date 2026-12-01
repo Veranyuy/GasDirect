@@ -110,10 +110,13 @@ class MarketSectionTitle extends StatelessWidget {
 }
 
 class MarketEmpty extends StatelessWidget {
-  const MarketEmpty({super.key, required this.message, this.icon});
+  const MarketEmpty({super.key, required this.message, this.icon, this.action});
 
   final String message;
   final IconData? icon;
+
+  /// Optional way out of the empty state, e.g. retrying a failed read.
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -121,13 +124,18 @@ class MarketEmpty extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 8),
       child: Column(
         children: [
-          Icon(icon ?? Icons.inbox_rounded, size: 26, color: AppColors.inkFaint),
+          Icon(
+            icon ?? Icons.inbox_rounded,
+            size: 26,
+            color: AppColors.inkFaint,
+          ),
           const SizedBox(height: 8),
           Text(
             message,
             textAlign: TextAlign.center,
             style: AppText.label.copyWith(height: 1.4),
           ),
+          if (action != null) ...[const SizedBox(height: 4), action!],
         ],
       ),
     );
@@ -139,14 +147,14 @@ class MarketLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 32),
-        child: Center(
-          child: CircularProgressIndicator(
-            color: AppColors.flame,
-            strokeWidth: 2.4,
-          ),
-        ),
-      );
+    padding: EdgeInsets.symmetric(vertical: 32),
+    child: Center(
+      child: CircularProgressIndicator(
+        color: AppColors.flame,
+        strokeWidth: 2.4,
+      ),
+    ),
+  );
 }
 
 /// Asks before dropping a cart that belongs to another depot.

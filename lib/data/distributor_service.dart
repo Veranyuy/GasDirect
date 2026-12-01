@@ -5,6 +5,7 @@ import '../models/cash_reconciliation.dart';
 import '../models/delivery_zone.dart';
 import '../models/depot_listing.dart';
 import '../models/distributor.dart';
+import '../models/distributor_setup.dart';
 import '../models/gas_product.dart';
 import '../models/order.dart';
 import '../models/order_decline.dart';
@@ -66,6 +67,20 @@ class DistributorException implements Exception {
   String toString() => 'DistributorException($failure)';
 }
 
+/// What a registration leaves behind: the pending depot and the shop items it
+/// created, so the photos picked for them can be attached to their own rows.
+class DistributorRegistration {
+  const DistributorRegistration({
+    required this.depot,
+    this.shopItemIds = const [],
+  });
+
+  final Distributor depot;
+
+  /// The created `shop_items` ids, in the order the accessories were sent.
+  final List<String> shopItemIds;
+}
+
 /// Everything a depot, its riders and the platform console need.
 ///
 /// Every call runs as the signed-in Supabase user, so the tenant policies — not
@@ -82,8 +97,13 @@ abstract class DistributorGateway {
   /// The signed-in account's own depot, whatever its approval status.
   Future<Distributor?> mine();
 
-  /// Creates the one application this account may have; it lands `pending`.
-  Future<Distributor> apply(DistributorApplication application);
+  /// Registers the one depot this account may have: the profile, the cylinders
+  /// it priced, any gas equipment and its delivery zones. Everything lands in
+  /// one transaction, `pending`, so an approved depot needs no extra setup.
+  Future<DistributorRegistration> apply(
+    DistributorApplication application,
+    DistributorSetup setup,
+  );
 
   /// Owner-editable profile fields (the verdict and commission stay server).
   ///
@@ -336,63 +356,80 @@ class SupabaseDistributorGateway implements DistributorGateway {
   }
 
   @override
-  Future<Distributor> apply(DistributorApplication application) async {
-    final uid = _authed.auth.currentUser!.id;
+  Future<DistributorRegistration> apply(
+    DistributorApplication application,
+    DistributorSetup setup,
+  ) async {
     final name = application.businessName.trim();
     final phone = PaymentPhone.normalize(application.phone);
+    final city = normalizeCity(application.city);
     if (name.length < 2 ||
-        normalizeCity(application.city).length < 2 ||
-        !PaymentPhone.isCameroonNumber(phone)) {
+        city.length < 2 ||
+        application.neighborhood.trim().isEmpty ||
+        !PaymentPhone.isCameroonNumber(phone) ||
+        !setup.isReady) {
       throw const DistributorException(DistributorFailure.invalid);
     }
-    // The tax ID is optional: a blank field is stored as null, not as ''.
+    // The tax ID is optional: a blank field is sent as null, not as ''.
     final registration = application.registrationNumber.trim();
-    final payload = <String, dynamic>{
-      'owner_user_id': uid,
-      'business_name': name,
-      'city': normalizeCity(application.city),
-      'neighborhood': application.neighborhood.trim(),
-      'depot_address': application.depotAddress.trim(),
-      'phone': '+237$phone',
-      'registration_number': registration.isEmpty ? null : registration,
-      'latitude': application.latitude,
-      'longitude': application.longitude,
-      'brands_carried': application.brandsCarried,
-      'approval_status': 'pending',
-    };
     try {
-      return Distributor.fromJson(await _insertApplication(payload));
+      // One function writes the profile, the cylinders, the equipment and the
+      // zones in a single transaction, so a half-set-up depot never exists.
+      final row = await _authed.rpc<Map<String, dynamic>>(
+        'register_distributor',
+        params: {
+          'p_profile': {
+            'business_name': name,
+            'city': city,
+            'neighborhood': application.neighborhood.trim(),
+            'depot_address': application.depotAddress.trim(),
+            'phone': '+237$phone',
+            'registration_number': registration.isEmpty ? null : registration,
+            'latitude': application.latitude,
+            'longitude': application.longitude,
+          },
+          'p_products': [
+            for (final cylinder in setup.cylinders) cylinder.toJson(),
+          ],
+          'p_shop_items': [
+            for (final item in setup.shopItems)
+              {
+                'name_en': item.nameEn,
+                'name_fr': item.nameFr,
+                'category': item.category,
+                'price_fcfa': item.priceFcfa,
+                'stock_qty': item.stockQty,
+              },
+          ],
+          'p_zones': [
+            for (final zone in setup.zones)
+              {
+                'neighborhood': zone.neighborhood,
+                'delivery_fee_fcfa': zone.feeFcfa,
+                'latitude': zone.latitude,
+                'longitude': zone.longitude,
+              },
+          ],
+        },
+      );
+      final depot = Distributor.fromJson(
+        Map<String, dynamic>.from(row['depot'] as Map),
+      );
+      final ids = row['shop_item_ids'];
+      return DistributorRegistration(
+        depot: depot,
+        shopItemIds: [
+          for (final id in (ids is List ? ids : const []))
+            if (id is String) id,
+        ],
+      );
     } on PostgrestException catch (error) {
-      // A database that has not run the pinned-location migration still takes
-      // the application: the depot is then placed by its delivery zones.
-      if (_missingPinColumns(error)) {
-        try {
-          final row = await _insertApplication(
-            Map<String, dynamic>.from(payload)
-              ..remove('latitude')
-              ..remove('longitude'),
-          );
-          return Distributor.fromJson(row);
-        } on PostgrestException catch (retryError) {
-          _refuseApplication(retryError);
-        }
-      }
       _refuseApplication(error);
     } catch (error) {
-      debugPrint('GazDirect: distributor application failed ($error)');
+      debugPrint('GazDirect: distributor registration failed ($error)');
       throw const DistributorException(DistributorFailure.unavailable);
     }
   }
-
-  Future<Map<String, dynamic>> _insertApplication(
-    Map<String, dynamic> payload,
-  ) => _client.from('distributors').insert(payload).select().single();
-
-  /// True when PostgREST refused `latitude`/`longitude` because this database
-  /// has not run the depot-pin migration yet.
-  static bool _missingPinColumns(PostgrestException error) =>
-      (error.code == 'PGRST204' || error.code == '42703') &&
-      error.message.contains('latitude');
 
   static Never _refuseApplication(PostgrestException error) {
     debugPrint('GazDirect: distributor application refused (${error.code})');
@@ -1249,8 +1286,10 @@ class UnavailableDistributorGateway implements DistributorGateway {
   Future<Distributor?> mine() async => null;
 
   @override
-  Future<Distributor> apply(DistributorApplication application) async =>
-      _offline();
+  Future<DistributorRegistration> apply(
+    DistributorApplication application,
+    DistributorSetup setup,
+  ) async => _offline();
 
   @override
   Future<Distributor> updateProfile({
@@ -1608,14 +1647,18 @@ class MockDistributorGateway implements DistributorGateway {
   }
 
   @override
-  Future<Distributor> apply(DistributorApplication application) async {
+  Future<DistributorRegistration> apply(
+    DistributorApplication application,
+    DistributorSetup setup,
+  ) async {
     if (ownerDistributorId != null) {
       throw const DistributorException(DistributorFailure.alreadyRegistered);
     }
     final digits = PaymentPhone.normalize(application.phone);
     if (application.businessName.trim().length < 2 ||
         normalizeCity(application.city).length < 2 ||
-        !PaymentPhone.isCameroonNumber(digits)) {
+        !PaymentPhone.isCameroonNumber(digits) ||
+        !setup.isReady) {
       throw const DistributorException(DistributorFailure.invalid);
     }
     final depot = Distributor(
@@ -1631,12 +1674,57 @@ class MockDistributorGateway implements DistributorGateway {
           : application.registrationNumber.trim(),
       latitude: application.latitude,
       longitude: application.longitude,
-      brandsCarried: application.brandsCarried,
+      brandsCarried: [for (final cylinder in setup.cylinders) cylinder.brand],
       createdAt: DateTime.now(),
     );
     _distributors.add(depot);
     ownerDistributorId = depot.id;
-    return depot;
+    // The catalogue and zones land with the depot, like the one transaction
+    // the database runs on registration.
+    _products.addAll([
+      for (final cylinder in setup.cylinders)
+        GasProduct(
+          id: 'gas-new-${_seq++}',
+          brand: cylinder.brand,
+          sizeKg: cylinder.sizeKg,
+          priceFcfa: cylinder.refillPriceFcfa,
+          newCylinderPriceFcfa: cylinder.newCylinderPriceFcfa,
+          accentValue: 0xFF1C6DD0,
+          cylinderValue: 0xFF1C6DD0,
+          distributorId: depot.id,
+        ),
+    ]);
+    final shopItemIds = <String>[];
+    for (final item in setup.shopItems) {
+      final id = 'shop-new-${_seq++}';
+      shopItemIds.add(id);
+      _shopItems.add(
+        ShopItem(
+          id: id,
+          nameEn: item.nameEn,
+          nameFr: item.nameFr,
+          category: item.category,
+          priceFcfa: item.priceFcfa,
+          stockQty: item.stockQty,
+          isAvailable: true,
+          sortOrder: 0,
+          distributorId: depot.id,
+        ),
+      );
+    }
+    _zones.addAll([
+      for (final zone in setup.zones)
+        DeliveryZone(
+          id: 'zone-new-${_seq++}',
+          name: '${zone.neighborhood}, ${depot.city}',
+          feeFcfa: zone.feeFcfa,
+          latitude: zone.latitude ?? depot.latitude ?? 0,
+          longitude: zone.longitude ?? depot.longitude ?? 0,
+          city: depot.city,
+          distributorId: depot.id,
+        ),
+    ]);
+    return DistributorRegistration(depot: depot, shopItemIds: shopItemIds);
   }
 
   @override

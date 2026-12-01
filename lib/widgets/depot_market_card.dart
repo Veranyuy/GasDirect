@@ -191,12 +191,15 @@ class DepotMarketCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                fee == null ? depot.city : strings.deliveryFeeLabel(fee),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.label.copyWith(fontSize: 10.5),
-              ),
+              // The city already has its own chip; without a published fee the
+              // slot stays empty instead of repeating it.
+              if (fee != null)
+                Text(
+                  strings.deliveryFeeLabel(fee),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.label.copyWith(fontSize: 10.5),
+                ),
             ],
           ),
           const SizedBox(height: 8),

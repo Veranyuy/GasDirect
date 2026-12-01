@@ -118,6 +118,7 @@ GasProduct gasProductFromRow(Map<String, dynamic> row, {bool isTopPick = false})
     brand: row['brand'] as String,
     sizeKg: (row['weight_kg'] as num).toDouble(),
     priceFcfa: (row['refill_price_fcfa'] as num).toInt(),
+    newCylinderPriceFcfa: (row['new_cylinder_price_fcfa'] as num?)?.toInt(),
     accentValue: accent,
     cylinderValue: accent,
     isLastOrdered: isTopPick,

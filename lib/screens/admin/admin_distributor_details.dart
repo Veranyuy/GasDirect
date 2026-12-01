@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/market_strings.dart';
+import '../../models/delivery_zone.dart';
 import '../../models/distributor.dart';
+import '../../models/gas_product.dart';
+import '../../models/shop_item.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/phone_call.dart';
@@ -11,14 +14,19 @@ import '../../widgets/admin/admin_ui.dart';
 import '../../widgets/depot_market_card.dart' show DepotPhotoTile;
 
 /// Opens the platform console's Distributor Details sheet: everything the depot
-/// submitted, the owner account behind it, the catalogue it published, the
-/// approve / reject / suspend actions and the paid Featured placement.
+/// submitted — its cylinders and prices, any gas equipment and its delivery
+/// zones — plus the owner account behind it, the approve / reject / suspend
+/// actions and the paid Featured placement.
+///
+/// The submitted catalogue is read here rather than counted, so the owner can
+/// verify every watched item and fee before approving the depot.
 Future<void> showDistributorDetails(
   BuildContext context, {
   required Distributor depot,
   String? ownerEmail,
-  int? cylinderCount,
-  int? zoneCount,
+  List<GasProduct> cylinders = const [],
+  List<ShopItem> shopItems = const [],
+  List<DeliveryZone> zones = const [],
   required Future<void> Function(Distributor updated) onChanged,
 }) {
   return showModalBottomSheet<void>(
@@ -31,8 +39,9 @@ Future<void> showDistributorDetails(
     builder: (_) => _DistributorDetailsSheet(
       depot: depot,
       ownerEmail: ownerEmail,
-      cylinderCount: cylinderCount,
-      zoneCount: zoneCount,
+      cylinders: cylinders,
+      shopItems: shopItems,
+      zones: zones,
       onChanged: onChanged,
     ),
   );
@@ -42,15 +51,17 @@ class _DistributorDetailsSheet extends StatefulWidget {
   const _DistributorDetailsSheet({
     required this.depot,
     required this.ownerEmail,
-    required this.cylinderCount,
-    required this.zoneCount,
+    required this.cylinders,
+    required this.shopItems,
+    required this.zones,
     required this.onChanged,
   });
 
   final Distributor depot;
   final String? ownerEmail;
-  final int? cylinderCount;
-  final int? zoneCount;
+  final List<GasProduct> cylinders;
+  final List<ShopItem> shopItems;
+  final List<DeliveryZone> zones;
   final Future<void> Function(Distributor updated) onChanged;
 
   @override
@@ -330,16 +341,61 @@ class _DistributorDetailsSheetState extends State<_DistributorDetailsSheet> {
                                   onPressed: _openMaps,
                                 ),
                         ),
-                        _DetailRow(
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  AdminCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SectionTitle(
                           label: strings.cylindersLabel,
-                          value:
-                              widget.cylinderCount?.toString() ??
-                              strings.notSet,
+                          count: widget.cylinders.length,
                         ),
-                        _DetailRow(
+                        if (widget.cylinders.isEmpty)
+                          _EmptyLine(strings.noSubmittedCylinders)
+                        else
+                          for (final cylinder in widget.cylinders)
+                            _SubmittedLine(
+                              title:
+                                  '${cylinder.brand} • ${cylinder.sizeLabel}',
+                              detail:
+                                  '${strings.refillPrice}: '
+                                  '${cylinder.priceFcfa} FCFA',
+                              note: cylinder.newCylinderPriceFcfa == null
+                                  ? null
+                                  : strings.newCylinderLine(
+                                      cylinder.newCylinderPriceFcfa!,
+                                    ),
+                            ),
+                        const SizedBox(height: 6),
+                        _SectionTitle(
+                          label: strings.depotExtras,
+                          count: widget.shopItems.length,
+                        ),
+                        if (widget.shopItems.isEmpty)
+                          _EmptyLine(strings.noShopItems)
+                        else
+                          for (final item in widget.shopItems)
+                            _SubmittedLine(
+                              title: item.nameEn,
+                              detail: item.nameFr,
+                              note: '${item.priceFcfa} FCFA',
+                            ),
+                        const SizedBox(height: 6),
+                        _SectionTitle(
                           label: strings.zonesLabel,
-                          value: widget.zoneCount?.toString() ?? strings.notSet,
+                          count: widget.zones.length,
                         ),
+                        if (widget.zones.isEmpty)
+                          _EmptyLine(strings.noSubmittedZones)
+                        else
+                          for (final zone in widget.zones)
+                            _SubmittedLine(
+                              title: zone.neighborhood,
+                              detail: strings.deliveryFeeLabel(zone.feeFcfa),
+                            ),
                       ],
                     ),
                   ),
@@ -430,6 +486,71 @@ class _DistributorDetailsSheetState extends State<_DistributorDetailsSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// "Cylinders (3)": a section of the submitted catalogue.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.label, required this.count});
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        '$label ($count)',
+        style: AppText.cardTitle.copyWith(fontSize: 13),
+      ),
+    );
+  }
+}
+
+/// One submitted row: its name, and the price or fee the owner will serve.
+class _SubmittedLine extends StatelessWidget {
+  const _SubmittedLine({required this.title, required this.detail, this.note});
+
+  final String title;
+  final String detail;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          Text(detail, style: AppText.label.copyWith(fontSize: 10.5)),
+          if (note != null)
+            Text(note!, style: AppText.label.copyWith(fontSize: 10.5)),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyLine extends StatelessWidget {
+  const _EmptyLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(text, style: AppText.label.copyWith(fontSize: 10.5)),
     );
   }
 }
