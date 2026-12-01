@@ -333,35 +333,64 @@ class SupabaseDistributorGateway implements DistributorGateway {
         !PaymentPhone.isCameroonNumber(phone)) {
       throw const DistributorException(DistributorFailure.invalid);
     }
+    // The tax ID is optional: a blank field is stored as null, not as ''.
+    final registration = application.registrationNumber.trim();
+    final payload = <String, dynamic>{
+      'owner_user_id': uid,
+      'business_name': name,
+      'city': normalizeCity(application.city),
+      'neighborhood': application.neighborhood.trim(),
+      'depot_address': application.depotAddress.trim(),
+      'phone': '+237$phone',
+      'registration_number': registration.isEmpty ? null : registration,
+      'latitude': application.latitude,
+      'longitude': application.longitude,
+      'brands_carried': application.brandsCarried,
+      'approval_status': 'pending',
+    };
     try {
-      final row = await _client
-          .from('distributors')
-          .insert({
-            'owner_user_id': uid,
-            'business_name': name,
-            'city': normalizeCity(application.city),
-            'neighborhood': application.neighborhood.trim(),
-            'depot_address': application.depotAddress.trim(),
-            'phone': '+237$phone',
-            'registration_number': application.registrationNumber.trim(),
-            'brands_carried': application.brandsCarried,
-            'approval_status': 'pending',
-          })
-          .select()
-          .single();
-      return Distributor.fromJson(row);
+      return Distributor.fromJson(await _insertApplication(payload));
     } on PostgrestException catch (error) {
-      debugPrint('GazDirect: distributor application refused (${error.code})');
-      throw DistributorException(switch (error.code) {
-        '23505' => DistributorFailure.alreadyRegistered,
-        '42501' => DistributorFailure.notSignedIn,
-        '22000' || '23514' => DistributorFailure.invalid,
-        _ => DistributorFailure.unavailable,
-      });
+      // A database that has not run the pinned-location migration still takes
+      // the application: the depot is then placed by its delivery zones.
+      if (_missingPinColumns(error)) {
+        try {
+          final row = await _insertApplication(
+            Map<String, dynamic>.from(payload)
+              ..remove('latitude')
+              ..remove('longitude'),
+          );
+          return Distributor.fromJson(row);
+        } on PostgrestException catch (retryError) {
+          _refuseApplication(retryError);
+        }
+      }
+      _refuseApplication(error);
     } catch (error) {
       debugPrint('GazDirect: distributor application failed ($error)');
       throw const DistributorException(DistributorFailure.unavailable);
     }
+  }
+
+  Future<Map<String, dynamic>> _insertApplication(
+    Map<String, dynamic> payload,
+  ) =>
+      _client.from('distributors').insert(payload).select().single();
+
+  /// True when PostgREST refused `latitude`/`longitude` because this database
+  /// has not run the depot-pin migration yet.
+  static bool _missingPinColumns(PostgrestException error) =>
+      (error.code == 'PGRST204' || error.code == '42703') &&
+      error.message.contains('latitude');
+
+  static Never _refuseApplication(PostgrestException error) {
+    debugPrint('GazDirect: distributor application refused (${error.code})');
+    throw DistributorException(switch (error.code) {
+      '23505' => DistributorFailure.alreadyRegistered,
+      '42501' => DistributorFailure.notSignedIn,
+      '22000' || '23514' => DistributorFailure.invalid,
+      _ => DistributorFailure.unavailable,
+    });
   }
 
   @override
@@ -1547,7 +1576,11 @@ class MockDistributorGateway implements DistributorGateway {
       neighborhood: application.neighborhood.trim(),
       depotAddress: application.depotAddress.trim(),
       phone: '+237$digits',
-      registrationNumber: application.registrationNumber.trim(),
+      registrationNumber: application.registrationNumber.trim().isEmpty
+          ? null
+          : application.registrationNumber.trim(),
+      latitude: application.latitude,
+      longitude: application.longitude,
       brandsCarried: application.brandsCarried,
       createdAt: DateTime.now(),
     );

@@ -112,8 +112,26 @@ class MarketStrings {
   String get depotNeighborhood => _s('Neighbourhood', 'Quartier');
   String get depotLandmark =>
       _s('Neighbourhood & landmark', 'Quartier et repère');
-  String get registrationNumber =>
-      _s('Business registration / tax ID', 'Numéro d’immatriculation / NIU');
+  String get registrationNumber => _s(
+        'Business registration / tax ID (optional)',
+        'Numéro d’immatriculation / NIU (facultatif)',
+      );
+  String get pinLocation =>
+      _s('Use current location', 'Utiliser ma position actuelle');
+  String get pinningLocation => _s('Locating…', 'Localisation…');
+  String get pinLocationHint => _s(
+        'Pin the depot’s exact spot so nearby customers find you first.',
+        'Épinglez l’emplacement exact du dépôt pour être trouvé en priorité par les clients proches.',
+      );
+  String get locationPinnedLabel => _s('Location pinned', 'Position épinglée');
+  String get locationPinnedNote => _s(
+        'You can still edit the city, neighbourhood and landmark.',
+        'Vous pouvez toujours modifier la ville, le quartier et le repère.',
+      );
+  String get locationPinFailed => _s(
+        'Could not read your location — check GPS, or type the address.',
+        'Position indisponible — vérifiez le GPS ou saisissez l’adresse.',
+      );
   String get brandsCarried => _s('Brands carried', 'Marques distribuées');
   String get brandsHint => _s(
         'Tradex, Total, SCTM, Bocom…',
@@ -487,8 +505,10 @@ class MarketStrings {
       );
   String get cityFilter => _s('City', 'Ville');
   String get approveAction => _s('Approve', 'Approuver');
-  String get registrationLabel =>
-      _s('Registration / tax ID', 'Immatriculation / NIU');
+  String get registrationLabel => _s(
+        'Registration / tax ID (optional)',
+        'Immatriculation / NIU (facultatif)',
+      );
   String get brandsLabel => _s('Brands', 'Marques');
   String get depotLabel => _s('Depot', 'Dépôt');
   String get notSet => '—';

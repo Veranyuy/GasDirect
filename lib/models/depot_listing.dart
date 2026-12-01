@@ -28,9 +28,13 @@ class DepotListing {
   /// Cheapest delivery fee across the depot's zones.
   final int? deliveryFeeFcfa;
 
-  /// Coordinates of the depot's delivery zones; a depot publishes no coordinate
-  /// of its own.
+  /// Coordinates of the depot's delivery zones, plus the exact spot the owner
+  /// pinned at registration when they shared it.
   final List<DepotPoint> points;
+
+  /// The depot's own pinned coordinates, when it has them.
+  double? get latitude => depot.latitude;
+  double? get longitude => depot.longitude;
 
   /// Shortest straight-line distance from a customer at [latitude],
   /// [longitude] to any of the depot's zones, or null when the depot has
@@ -82,8 +86,17 @@ class DepotListing {
       }
     }
 
+    final depot = Distributor.fromJson(json);
+    // The pinned spot is the depot itself, so it is the first point: a customer
+    // sees the distance to the gate they will collect from, not to the middle
+    // of the nearest neighbourhood the depot serves.
+    if (depot.hasPin &&
+        (depot.latitude != 0 || depot.longitude != 0)) {
+      points.insert(0, (latitude: depot.latitude!, longitude: depot.longitude!));
+    }
+
     return DepotListing(
-      depot: Distributor.fromJson(json),
+      depot: depot,
       fromPriceFcfa: cheapestRefill,
       deliveryFeeFcfa: cheapestFee,
       points: points,

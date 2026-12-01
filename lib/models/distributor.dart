@@ -81,6 +81,8 @@ class Distributor {
     this.depotAddress = '',
     this.logoUrl,
     this.registrationNumber,
+    this.latitude,
+    this.longitude,
     this.brandsCarried = const [],
     this.approvalStatus = DistributorApproval.pending,
     this.isOpen = true,
@@ -99,6 +101,12 @@ class Distributor {
   final String depotAddress;
   final String? logoUrl;
   final String? registrationNumber;
+
+  /// The exact spot the owner pinned at registration, when they shared it.
+  /// Null means the depot is placed only by its delivery zones.
+  final double? latitude;
+  final double? longitude;
+
   final List<String> brandsCarried;
   final DistributorApproval approvalStatus;
   final bool isOpen;
@@ -123,6 +131,10 @@ class Distributor {
 
   String get brandsLabel => brandsCarried.join(' · ');
 
+  /// True when the depot's own spot is known, so distance is measured to the
+  /// depot itself rather than to the nearest neighbourhood it serves.
+  bool get hasPin => latitude != null && longitude != null;
+
   Distributor copyWith({
     String? businessName,
     String? city,
@@ -131,6 +143,8 @@ class Distributor {
     String? phone,
     String? logoUrl,
     String? registrationNumber,
+    double? latitude,
+    double? longitude,
     List<String>? brandsCarried,
     DistributorApproval? approvalStatus,
     bool? isOpen,
@@ -149,6 +163,8 @@ class Distributor {
         depotAddress: depotAddress ?? this.depotAddress,
         logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
         registrationNumber: registrationNumber ?? this.registrationNumber,
+        latitude: latitude ?? this.latitude,
+        longitude: longitude ?? this.longitude,
         brandsCarried: brandsCarried ?? this.brandsCarried,
         approvalStatus: approvalStatus ?? this.approvalStatus,
         isOpen: isOpen ?? this.isOpen,
@@ -175,6 +191,8 @@ class Distributor {
         depotAddress: json['depot_address'] as String? ?? '',
         logoUrl: json['logo_url'] as String?,
         registrationNumber: json['registration_number'] as String?,
+        latitude: (json['latitude'] as num?)?.toDouble(),
+        longitude: (json['longitude'] as num?)?.toDouble(),
         brandsCarried: switch (json['brands_carried']) {
           List<dynamic> list => [
               for (final brand in list)
@@ -205,6 +223,8 @@ class Distributor {
         'depot_address': depotAddress,
         'logo_url': logoUrl,
         'registration_number': registrationNumber,
+        'latitude': latitude,
+        'longitude': longitude,
         'brands_carried': brandsCarried,
         'approval_status': approvalStatus.id,
         'is_open': isOpen,
@@ -223,6 +243,8 @@ class DistributorApplication {
     required this.depotAddress,
     required this.phone,
     required this.registrationNumber,
+    this.latitude,
+    this.longitude,
     this.brandsCarried = const [],
   });
 
@@ -231,7 +253,14 @@ class DistributorApplication {
   final String neighborhood;
   final String depotAddress;
   final String phone;
+
+  /// Optional: a depot may trade before it has a NIU / RCCM.
   final String registrationNumber;
+
+  /// The owner's pinned GPS fix, when they tapped "Use current location".
+  final double? latitude;
+  final double? longitude;
+
   final List<String> brandsCarried;
 }
 
