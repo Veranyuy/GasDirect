@@ -3,21 +3,30 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../data/location_service.dart';
+import '../data/reverse_geocoder.dart';
 import '../l10n/gaz_strings.dart';
 import '../models/delivery_zone.dart';
 import '../models/location.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
+import '../utils/pinned_address.dart';
 import '../utils/zone_coverage.dart';
 import '../widgets/gaz_top_bar.dart';
 import '../widgets/map_backdrop.dart';
 
 class SmartPinScreen extends StatefulWidget {
-  const SmartPinScreen({super.key, this.locationService});
+  const SmartPinScreen({
+    super.key,
+    this.locationService,
+    this.reverseGeocoder,
+  });
 
   /// Injectable GPS so widget tests never prompt for a real permission.
   final LocationService? locationService;
+
+  /// Names the spot under the pin; injected by tests, Nominatim otherwise.
+  final ReverseGeocoder? reverseGeocoder;
 
   @override
   State<SmartPinScreen> createState() => _SmartPinScreenState();
@@ -36,10 +45,15 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
 
   late final TextEditingController _controller;
   late final LocationService _location;
+  late final ReverseGeocoder _geocoder =
+      widget.reverseGeocoder ?? const NominatimReverseGeocoder();
   double _latitude = kDefaultLatitude;
   double _longitude = kDefaultLongitude;
   bool _seeded = false;
   bool _locating = false;
+
+  /// The geocoded name of the spot under the pin, when the lookup answered.
+  GeocodedPlace? _place;
 
   /// Inline GPS feedback shown at the top of the sheet: it never covers the
   /// Confirm button the way a snackbar would, and clears on the next pin move.
@@ -128,6 +142,8 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
     final dy = local.dy.clamp(24.0, size.height - 24);
     setState(() {
       _notice = null;
+      // A name belongs to the spot it was read from, not to the new pin.
+      _place = null;
       _longitude = _lngCenter + (dx / size.width - 0.5) * _lngSpan;
       _latitude = _latCenter - (dy / size.height - 0.5) * _latSpan;
     });
@@ -162,6 +178,11 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
         }
         _notice = covered ? t.locationSynced : t.locationOutOfArea;
       });
+      // The exact fix is already on screen and priced; the name only adds
+      // detail, so a slow or offline lookup never holds the sheet up.
+      final place = await _geocoder.lookup(fix.latitude, fix.longitude);
+      if (!mounted || place == null) return;
+      setState(() => _place = place);
     } on LocationException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -169,6 +190,16 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
         _notice = t.locationFailure(error.reason);
       });
     }
+  }
+
+  /// "Down Beach, Limbe" from the lookup, or null while the name is unknown.
+  String? get _placeLabel {
+    final place = _place;
+    if (place == null) return null;
+    final area = (place.neighborhood ?? place.street ?? '').trim();
+    final city = canonicalCityName(place.city) ?? '';
+    final parts = [if (area.isNotEmpty) area, if (city.isNotEmpty) city];
+    return parts.isEmpty ? null : parts.join(', ');
   }
 
   /// [zone] is null unless the pin is covered and priced, so it is the whole
@@ -312,7 +343,8 @@ class _SmartPinScreenState extends State<SmartPinScreen> {
               strings: t,
               controller: _controller,
               coordinates:
-                  '${_latitude.toStringAsFixed(3)}, ${_longitude.toStringAsFixed(3)}',
+                  '${_latitude.toStringAsFixed(4)}, ${_longitude.toStringAsFixed(4)}',
+              placeLabel: _placeLabel,
               zoneLabel: zoneLabel,
               fee: zone?.feeFcfa,
               covered: covered,
@@ -544,6 +576,7 @@ class _LocationSheet extends StatelessWidget {
     required this.strings,
     required this.controller,
     required this.coordinates,
+    this.placeLabel,
     required this.zoneLabel,
     required this.fee,
     required this.covered,
@@ -554,6 +587,9 @@ class _LocationSheet extends StatelessWidget {
   final GazStrings strings;
   final TextEditingController controller;
   final String coordinates;
+
+  /// The geocoded area and town, when the reverse lookup answered.
+  final String? placeLabel;
   final String zoneLabel;
 
   /// Fee of the zone under the pin, null while the pin is out of coverage.
@@ -654,6 +690,19 @@ class _LocationSheet extends StatelessWidget {
                   color: AppColors.inkMuted,
                 ),
               ),
+              if (placeLabel != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    placeLabel!,
+                    key: const ValueKey('pin-place-label'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 2),
               Row(
                 children: [

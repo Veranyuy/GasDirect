@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/distributor_service.dart';
 import '../data/location_service.dart';
+import '../data/reverse_geocoder.dart';
 import '../l10n/gaz_strings.dart';
 import '../l10n/legal_strings.dart';
 import '../l10n/market_strings.dart';
@@ -60,6 +61,7 @@ class DistributorApplicationScreen extends StatefulWidget {
     required this.initialCity,
     this.pickPhoto,
     this.locationService,
+    this.reverseGeocoder,
   });
 
   final String initialCity;
@@ -69,6 +71,9 @@ class DistributorApplicationScreen extends StatefulWidget {
 
   /// Injected by tests so "Use current location" never asks for a real fix.
   final LocationService? locationService;
+
+  /// Names the town and neighbourhood of the fix; injected by tests.
+  final ReverseGeocoder? reverseGeocoder;
 
   @override
   State<DistributorApplicationScreen> createState() =>
@@ -104,6 +109,10 @@ class _DistributorApplicationScreenState
   /// ranked by their distance to the depot itself, not to its zones.
   double? _latitude;
   double? _longitude;
+
+  /// The neighbourhood this screen filled from the fix, so a later geocoded
+  /// name may replace its own guess but never the owner's typing.
+  String? _pinnedNeighborhood;
 
   /// The shop-front photo picked on the form; it uploads with the application.
   Uint8List? _photo;
@@ -349,22 +358,49 @@ class _DistributorApplicationScreenState
 
   /// Pins the depot on the device fix, then names the town and neighbourhood
   /// the fix falls in. Both are only suggestions: the fields stay editable.
-  void _applyPin(LocationFix fix) {
-    final pinned = pinnedAddressFor(
+  ///
+  /// The coordinates are saved and shown the moment the fix lands, before any
+  /// lookup; the geocoder then replaces the nearest-town guess with the name
+  /// locals use, and a failed lookup simply leaves the guess in place.
+  Future<void> _applyPin(LocationFix fix) async {
+    final zones = GazScope.of(context).zones;
+    final nearest = pinnedAddressFor(
       latitude: fix.latitude,
       longitude: fix.longitude,
-      preferredCity: _city,
-      zones: GazScope.of(context).zones,
+      zones: zones,
     );
     setState(() {
       _latitude = fix.latitude;
       _longitude = fix.longitude;
-      if (pinned.city != null) _city = pinned.city!;
-      // Text the owner already typed is never overwritten.
-      if (_neighborhood.text.trim().isEmpty && pinned.neighborhood != null) {
-        _neighborhood.text = pinned.neighborhood!;
-      }
+      if (nearest.city != null) _city = nearest.city!;
+      _suggestNeighborhood(nearest.neighborhood);
     });
+
+    final place = await (widget.reverseGeocoder ??
+            const NominatimReverseGeocoder())
+        .lookup(fix.latitude, fix.longitude);
+    if (!mounted || place == null) return;
+
+    final resolved = resolvedAddressFor(
+      latitude: fix.latitude,
+      longitude: fix.longitude,
+      zones: zones,
+      place: place,
+    );
+    setState(() {
+      if (resolved.city != null) _city = resolved.city!;
+      _suggestNeighborhood(resolved.neighborhood);
+    });
+  }
+
+  /// Names the area only while the field is empty or still holds the previous
+  /// automatic guess: text the owner typed is never overwritten.
+  void _suggestNeighborhood(String? value) {
+    if (value == null) return;
+    final current = _neighborhood.text.trim();
+    if (current.isNotEmpty && current != _pinnedNeighborhood) return;
+    _neighborhood.text = value;
+    _pinnedNeighborhood = value;
   }
 
   Future<void> _submit() async {

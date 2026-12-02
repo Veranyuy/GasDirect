@@ -44,6 +44,7 @@ import '../models/support_ticket.dart';
 import '../models/usage_survey.dart';
 import '../utils/depot_ranking.dart';
 import '../utils/payment_phone.dart';
+import '../utils/pinned_address.dart';
 
 const String kDefaultLandmark = "Bong's Hostel, 2nd floor, black gate";
 const String kDefaultZoneName = 'Molyko, Buea';
@@ -757,12 +758,21 @@ class AppState extends ChangeNotifier {
   /// Asks the device for a fix at launch, so the market ranks depots by real
   /// distance without the customer opening the pin sheet. A refusal is silent:
   /// the selected city still orders the list.
+  ///
+  /// When the fix lands in another shortlisted town and this city has nothing
+  /// to order from, the storefront follows the customer there — standing in
+  /// Limbe should not show an empty Buea shelf. A city that has depots is never
+  /// swapped under the customer; its distances simply tell the truth.
   Future<void> locateCustomer() async {
     final service = _location;
     if (service == null) return;
     try {
       final fix = await _bounded(service.currentPosition());
       applyLocationFix(fix.latitude, fix.longitude);
+      final resolved = cityForPin(fix.latitude, fix.longitude);
+      if (resolved != null && resolved != _selectedCity && !hasLocalDepots) {
+        await setCity(resolved);
+      }
     } catch (error) {
       debugPrint('GazDirect: launch location unavailable ($error)');
     }

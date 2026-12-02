@@ -1,4 +1,6 @@
+import '../data/reverse_geocoder.dart';
 import '../models/delivery_zone.dart';
+import '../models/distributor.dart';
 import 'zone_coverage.dart';
 
 /// Approximate town-centre coordinates for the shortlisted Cameroonian cities.
@@ -99,6 +101,41 @@ String? neighborhoodForPin(
 /// neighbourhood around it, either of which may be unknown.
 typedef PinnedAddress = ({String? city, String? neighborhood});
 
+/// Lowercases and folds the accents French spellings carry, so `Limbé` from a
+/// geocoder matches the app's `Limbe`, and `Yaounde` matches `Yaoundé`.
+String _fold(String value) {
+  const accents = {
+    'à': 'a', 'â': 'a', 'ä': 'a', 'á': 'a',
+    'ç': 'c',
+    'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
+    'î': 'i', 'ï': 'i', 'í': 'i',
+    'ô': 'o', 'ö': 'o', 'ó': 'o',
+    'ù': 'u', 'û': 'u', 'ü': 'u', 'ú': 'u',
+    'ÿ': 'y',
+  };
+  final buffer = StringBuffer();
+  for (final rune in value.toLowerCase().runes) {
+    final char = String.fromCharCode(rune);
+    buffer.write(accents[char] ?? char);
+  }
+  return buffer.toString().trim();
+}
+
+/// The app's spelling of a town a geocoder named, or null when it named none.
+///
+/// A town the app does not ship a centre for keeps the geocoder's spelling, so
+/// a depot in a village still reads as that village instead of the nearest big
+/// city.
+String? canonicalCityName(String? raw) {
+  final text = normalizeCity(raw ?? '');
+  if (text.isEmpty) return null;
+  final wanted = _fold(text);
+  for (final known in [...kCityCenters.keys, ...kCameroonCities]) {
+    if (_fold(known) == wanted) return known;
+  }
+  return text;
+}
+
 PinnedAddress pinnedAddressFor({
   required double latitude,
   required double longitude,
@@ -109,3 +146,33 @@ PinnedAddress pinnedAddressFor({
       city: cityForPin(latitude, longitude, preferred: preferredCity),
       neighborhood: neighborhoodForPin(zones, latitude, longitude),
     );
+
+/// The best address a fix can be given: names from the geocoder when it knows
+/// the spot, otherwise the app's own nearest town and published neighbourhood.
+///
+/// This is automatic naming for a live fix, so the nearest town wins: a person
+/// standing at Down Beach is in Limbe even if the form opened on Buea. The
+/// preferred-city guard in [cityForPin] stays for callers that already have a
+/// chosen town to protect.
+///
+/// Coordinates are never part of this decision — the caller keeps the exact fix
+/// either way, so a failed lookup only costs a name.
+PinnedAddress resolvedAddressFor({
+  required double latitude,
+  required double longitude,
+  List<DeliveryZone> zones = const [],
+  GeocodedPlace? place,
+}) {
+  final geocodedCity = canonicalCityName(place?.city);
+  final geocodedArea = (place?.neighborhood ?? '').trim();
+  final street = (place?.street ?? '').trim();
+  final neighborhood = geocodedArea.isNotEmpty
+      ? geocodedArea
+      : (street.isNotEmpty
+            ? street
+            : neighborhoodForPin(zones, latitude, longitude));
+  return (
+    city: geocodedCity ?? cityForPin(latitude, longitude),
+    neighborhood: neighborhood,
+  );
+}

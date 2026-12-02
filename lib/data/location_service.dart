@@ -16,7 +16,7 @@ abstract class LocationService {
 /// Geolocator-backed fix with an overall deadline.
 class GeolocatorLocationService implements LocationService {
   const GeolocatorLocationService({
-    this.timeout = const Duration(seconds: 12),
+    this.timeout = const Duration(seconds: 15),
   });
 
   /// Longest wait for a usable fix before the screen offers manual pinning.
